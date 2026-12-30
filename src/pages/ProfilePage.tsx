@@ -1,0 +1,230 @@
+import React, { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import {
+  ChevronRight,
+  Heart,
+  Headphones,
+  LogOut,
+  MapPin,
+  ReceiptText,
+  User,
+} from 'lucide-react';
+import { useApp } from '../context/AppContext';
+import { PRODUCTS } from '../data/catalog';
+import { ProductCard } from '../components/ProductCard';
+
+export const ProfilePage: React.FC = () => {
+  const navigate = useNavigate();
+  const { user, updateUser, logoutDemo, openAuthModal, favorites } = useApp();
+
+  const [editing, setEditing] = useState(false);
+  const [name, setName] = useState(user.name);
+  const [email, setEmail] = useState(user.email);
+  const [phone, setPhone] = useState(user.phone);
+  const [showFavorites, setShowFavorites] = useState(false);
+
+  useEffect(() => {
+    setName(user.name);
+    setEmail(user.email);
+    setPhone(user.phone);
+  }, [user]);
+
+  const favProducts = PRODUCTS.filter((p) => favorites.includes(p.id));
+
+  const handleSave = (e: React.FormEvent) => {
+    e.preventDefault();
+    updateUser({ name, email, phone, isGuest: false });
+    setEditing(false);
+  };
+
+  return (
+    <div className="page-muted" style={{ paddingTop: 20, paddingBottom: 40 }}>
+      <div className="container">
+        <h1 className="page-title" style={{ marginBottom: 16 }}>
+          My Account
+        </h1>
+
+        {/* Header Card */}
+        <div className="profile-header-card">
+          <img
+            src="/assets/images/iqqa_logo_2.png"
+            alt="IQQA"
+            style={{
+              width: 60,
+              height: 60,
+              borderRadius: 14,
+              objectFit: 'cover',
+              background: '#000',
+              border: '1px solid rgba(255,255,255,0.14)',
+              flexShrink: 0,
+            }}
+          />
+          <div className="profile-header-info">
+            <div style={{ fontSize: 19, fontWeight: 800 }}>{user.name}</div>
+            <div style={{ fontSize: 13, color: '#cbd5e1' }}>{user.phone}</div>
+            <div style={{ fontSize: 13, color: '#cbd5e1', wordBreak: 'break-word' }}>{user.email}</div>
+          </div>
+          <button
+            type="button"
+            className="btn btn-outline btn-sm"
+            style={{ background: '#fff', color: '#111', borderColor: '#fff' }}
+            onClick={() => setEditing((v) => !v)}
+          >
+            {editing ? 'Cancel' : 'Edit Profile'}
+          </button>
+        </div>
+
+        {editing && (
+          <form
+            onSubmit={handleSave}
+            className="card card-padded"
+            style={{ display: 'flex', flexDirection: 'column', gap: 12, marginBottom: 16 }}
+          >
+            <div className="form-group">
+              <label className="form-label">Full Name</label>
+              <input className="form-input" value={name} onChange={(e) => setName(e.target.value)} required />
+            </div>
+            <div className="form-group">
+              <label className="form-label">Email</label>
+              <input className="form-input" type="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
+            </div>
+            <div className="form-group">
+              <label className="form-label">Phone</label>
+              <input className="form-input" value={phone} onChange={(e) => setPhone(e.target.value)} required />
+            </div>
+            <button type="submit" className="btn btn-primary">
+              Save Changes
+            </button>
+          </form>
+        )}
+
+        {/* Menu Links */}
+        <div className="card" style={{ overflow: 'hidden' }}>
+          {[
+            {
+              icon: User,
+              title: 'Edit Profile',
+              sub: 'Update name, phone & email',
+              onClick: () => setEditing(true),
+            },
+            {
+              icon: MapPin,
+              title: 'Saved Addresses',
+              sub: 'Manage Home, Work & other delivery locations',
+              onClick: () => navigate('/addresses'),
+            },
+            {
+              icon: ReceiptText,
+              title: 'Your Orders',
+              sub: 'Track active orders & view order history',
+              onClick: () => navigate('/orders'),
+            },
+            {
+              icon: Heart,
+              title: `Saved Favorites (${favProducts.length})`,
+              sub: 'Quickly re-add your loved products',
+              onClick: () => setShowFavorites((v) => !v),
+            },
+            {
+              icon: Headphones,
+              title: 'Help & Support',
+              sub: 'FAQs, order help & customer care',
+              onClick: () => navigate('/support'),
+            },
+          ].map((item, idx) => {
+            const Icon = item.icon;
+            return (
+              <button
+                key={item.title}
+                type="button"
+                onClick={item.onClick}
+                style={{
+                  width: '100%',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 14,
+                  padding: '14px 16px',
+                  background: '#fff',
+                  border: 'none',
+                  borderTop: idx > 0 ? '1px solid var(--divider)' : 'none',
+                  cursor: 'pointer',
+                  textAlign: 'left',
+                }}
+              >
+                <Icon size={20} color="var(--brand-black)" />
+                <div style={{ flex: 1 }}>
+                  <div style={{ fontSize: 14.5, fontWeight: 700 }}>{item.title}</div>
+                  <div style={{ fontSize: 12, color: 'var(--secondary-text)' }}>
+                    {item.sub}
+                  </div>
+                </div>
+                <ChevronRight size={18} color="var(--secondary-text)" />
+              </button>
+            );
+          })}
+        </div>
+
+        {showFavorites && (
+          <div style={{ marginTop: 20 }}>
+            <h2 className="section-title" style={{ marginBottom: 12 }}>
+              Your Favorites
+            </h2>
+            {favProducts.length === 0 ? (
+              <div className="card card-padded" style={{ textAlign: 'center', color: 'var(--secondary-text)' }}>
+                Tap the heart icon on any product to save it here.
+              </div>
+            ) : (
+              <div className="product-grid">
+                {favProducts.map((p) => (
+                  <ProductCard key={p.id} product={p} />
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        <div style={{ marginTop: 18 }}>
+          {user.isGuest ? (
+            <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className="btn btn-primary"
+                style={{ flex: 1, minWidth: 160 }}
+                onClick={() => openAuthModal('login')}
+              >
+                Login
+              </button>
+              <button
+                type="button"
+                className="btn btn-outline"
+                style={{ flex: 1, minWidth: 160 }}
+                onClick={() => openAuthModal('register')}
+              >
+                Register Account
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              className="btn btn-outline btn-full"
+              onClick={logoutDemo}
+            >
+              <LogOut size={16} /> Logout
+            </button>
+          )}
+        </div>
+
+        <p
+          style={{
+            textAlign: 'center',
+            fontSize: 12,
+            color: 'var(--secondary-text)',
+            marginTop: 24,
+          }}
+        >
+          IQQA • Shopping Made Smarter (Standalone React Web v1.0)
+        </p>
+      </div>
+    </div>
+  );
+};
