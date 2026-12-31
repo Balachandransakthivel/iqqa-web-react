@@ -412,6 +412,18 @@ export interface DiscoverParams {
   view?: 'home';
 }
 
+export interface BackendSellerServiceabilityResponse {
+  data: {
+    id: string;
+    storeName: string;
+    location: { latitude: number; longitude: number };
+    radiusKm: number;
+    isOpen: boolean;
+    distanceKm: number;
+    serviceable: boolean;
+  };
+}
+
 /* ==================== API Endpoints ==================== */
 
 export const iqqaApi = {
@@ -477,6 +489,22 @@ export const iqqaApi = {
     }
   },
 
+  forgotPassword: (identifier: string) => {
+    const trimmed = identifier.trim();
+    const idValue = trimmed.includes('@')
+      ? trimmed.toLowerCase()
+      : normalizePhoneForApi(trimmed);
+    return apiRequest<{ data?: { message?: string } } | null>('/auth/forgot-password', {
+      method: 'POST',
+      body: {
+        identifier: idValue,
+        role: 'CUSTOMER',
+        client: 'web',
+      },
+      credentials: 'include',
+    });
+  },
+
   me: () => apiRequest<BackendProfileResponse>('/auth/me', { auth: true }),
 
   updateMe: (updates: { name?: string; email?: string; phone?: string }) => {
@@ -506,6 +534,15 @@ export const iqqaApi = {
       auth: true,
       query: { ...params },
     }),
+
+  getSellerServiceability: (sellerId: string, latitude: number, longitude: number) =>
+    apiRequest<BackendSellerServiceabilityResponse>(
+      `/sellers/${sellerId}/serviceability`,
+      {
+        auth: true,
+        query: { latitude, longitude },
+      },
+    ),
 
   // Cart & Checkout
   validateCart: (

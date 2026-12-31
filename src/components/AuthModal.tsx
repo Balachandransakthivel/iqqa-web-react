@@ -1,9 +1,24 @@
 import React, { useEffect, useState } from 'react';
-import { Eye, EyeOff, Lock, Mail, Phone, User, X } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import {
+  ArrowLeft,
+  CheckCircle2,
+  Eye,
+  EyeOff,
+  KeyRound,
+  Lock,
+  Mail,
+  Phone,
+  User,
+  X,
+} from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { ApiError, iqqaApi } from '../services/api';
+
+export type AuthTab = 'login' | 'register' | 'forgot';
 
 interface AuthFormProps {
-  initialTab?: 'login' | 'register';
+  initialTab?: AuthTab;
   onSuccess?: () => void;
   onClose?: () => void;
   standalone?: boolean;
@@ -15,8 +30,9 @@ export const AuthFormCard: React.FC<AuthFormProps> = ({
   onClose,
   standalone = false,
 }) => {
+  const navigate = useNavigate();
   const { loginWithPassword, registerAccount } = useApp();
-  const [tab, setTab] = useState<'login' | 'register'>(initialTab);
+  const [tab, setTab] = useState<AuthTab>(initialTab);
 
   // Login fields
   const [identifier, setIdentifier] = useState('');
@@ -29,6 +45,11 @@ export const AuthFormCard: React.FC<AuthFormProps> = ({
   const [regPassword, setRegPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
 
+  // Forgot password fields
+  const [resetIdentifier, setResetIdentifier] = useState('');
+  const [resetSent, setResetSent] = useState(false);
+  const [resetUnavailable, setResetUnavailable] = useState(false);
+
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -36,7 +57,18 @@ export const AuthFormCard: React.FC<AuthFormProps> = ({
   useEffect(() => {
     setTab(initialTab);
     setError(null);
+    setResetSent(false);
+    setResetUnavailable(false);
   }, [initialTab]);
+
+  const switchTab = (next: AuthTab) => {
+    setTab(next);
+    setError(null);
+    if (next !== 'forgot') {
+      setResetSent(false);
+      setResetUnavailable(false);
+    }
+  };
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -87,6 +119,62 @@ export const AuthFormCard: React.FC<AuthFormProps> = ({
     }
   };
 
+  const handleForgotPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setResetUnavailable(false);
+
+    const value = resetIdentifier.trim();
+    if (!value) {
+      setError('Please enter your registered email or phone number.');
+      return;
+    }
+    const isEmail = value.includes('@');
+    if (isEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) {
+      setError('Please enter a valid email address.');
+      return;
+    }
+    if (!isEmail && value.replace(/\D/g, '').length < 10) {
+      setError('Please enter a valid 10-digit phone number.');
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      await iqqaApi.forgotPassword(value);
+      setResetSent(true);
+    } catch (err) {
+      if (
+        err instanceof ApiError &&
+        (err.status === 404 || err.status === 405 || err.status === 501)
+      ) {
+        setResetUnavailable(true);
+      } else {
+        setError(
+          err instanceof ApiError
+            ? err.message
+            : 'Unable to send reset request. Please try again.',
+        );
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const heading =
+    tab === 'login'
+      ? 'Welcome back'
+      : tab === 'register'
+        ? 'Create account'
+        : 'Reset password';
+
+  const subtitle =
+    tab === 'login'
+      ? 'Sign in with your IQQA customer account'
+      : tab === 'register'
+        ? 'Register to browse live stores & place orders'
+        : 'Enter your registered email or phone number';
+
   return (
     <div className={standalone ? 'card auth-standalone-card' : ''}>
       <div className="auth-header">
@@ -105,13 +193,9 @@ export const AuthFormCard: React.FC<AuthFormProps> = ({
             }}
           />
           <div>
-            <h2 style={{ margin: 0, fontSize: 19, fontWeight: 800 }}>
-              {tab === 'login' ? 'Welcome back' : 'Create account'}
-            </h2>
+            <h2 style={{ margin: 0, fontSize: 19, fontWeight: 800 }}>{heading}</h2>
             <p style={{ margin: '2px 0 0', fontSize: 12.5, color: 'var(--secondary-text)' }}>
-              {tab === 'login'
-                ? 'Sign in with your IQQA customer account'
-                : 'Register to browse live stores & place orders'}
+              {subtitle}
             </p>
           </div>
         </div>
@@ -128,34 +212,30 @@ export const AuthFormCard: React.FC<AuthFormProps> = ({
       </div>
 
       {/* Same screen Login / Register toggle */}
-      <div className="auth-tabs" role="tablist">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === 'login'}
-          className={`auth-tab ${tab === 'login' ? 'active' : ''}`}
-          onClick={() => {
-            setTab('login');
-            setError(null);
-          }}
-        >
-          Login
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === 'register'}
-          className={`auth-tab ${tab === 'register' ? 'active' : ''}`}
-          onClick={() => {
-            setTab('register');
-            setError(null);
-          }}
-        >
-          Register
-        </button>
-      </div>
+      {tab !== 'forgot' && (
+        <div className="auth-tabs" role="tablist">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'login'}
+            className={`auth-tab ${tab === 'login' ? 'active' : ''}`}
+            onClick={() => switchTab('login')}
+          >
+            Login
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'register'}
+            className={`auth-tab ${tab === 'register' ? 'active' : ''}`}
+            onClick={() => switchTab('register')}
+          >
+            Register
+          </button>
+        </div>
+      )}
 
-      {tab === 'login' ? (
+      {tab === 'login' && (
         <form onSubmit={(e) => void handleLogin(e)} className="auth-form">
           <div className="form-group">
             <label className="form-label">Email or Phone Number</label>
@@ -172,7 +252,19 @@ export const AuthFormCard: React.FC<AuthFormProps> = ({
           </div>
 
           <div className="form-group">
-            <label className="form-label">Password</label>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+              <label className="form-label">Password</label>
+              <button
+                type="button"
+                className="auth-forgot-link"
+                onClick={() => {
+                  setResetIdentifier(identifier);
+                  switchTab('forgot');
+                }}
+              >
+                Forgot password?
+              </button>
+            </div>
             <div className="input-with-icon">
               <Lock size={16} />
               <input
@@ -207,18 +299,14 @@ export const AuthFormCard: React.FC<AuthFormProps> = ({
 
           <p className="auth-switch-hint">
             New to IQQA?{' '}
-            <button
-              type="button"
-              onClick={() => {
-                setTab('register');
-                setError(null);
-              }}
-            >
+            <button type="button" onClick={() => switchTab('register')}>
               Create an account
             </button>
           </p>
         </form>
-      ) : (
+      )}
+
+      {tab === 'register' && (
         <form onSubmit={(e) => void handleRegister(e)} className="auth-form">
           <div className="form-group">
             <label className="form-label">Full Name</label>
@@ -320,17 +408,88 @@ export const AuthFormCard: React.FC<AuthFormProps> = ({
 
           <p className="auth-switch-hint">
             Already have an account?{' '}
-            <button
-              type="button"
-              onClick={() => {
-                setTab('login');
-                setError(null);
-              }}
-            >
+            <button type="button" onClick={() => switchTab('login')}>
               Login
             </button>
           </p>
         </form>
+      )}
+
+      {tab === 'forgot' && (
+        <div className="auth-form">
+          <button
+            type="button"
+            className="auth-back-link"
+            onClick={() => switchTab('login')}
+          >
+            <ArrowLeft size={14} /> Back to Login
+          </button>
+
+          {resetSent ? (
+            <div className="auth-status-box">
+              <CheckCircle2 size={28} color="#0a0a0a" />
+              <div style={{ fontSize: 15, fontWeight: 800 }}>Check your messages</div>
+              <p style={{ margin: 0, fontSize: 13, color: 'var(--secondary-text)', lineHeight: 1.5 }}>
+                If an IQQA account exists for <strong>{resetIdentifier.trim()}</strong>, password reset instructions have been sent.
+              </p>
+              <button
+                type="button"
+                className="btn btn-primary btn-full"
+                style={{ marginTop: 6 }}
+                onClick={() => switchTab('login')}
+              >
+                Return to Login
+              </button>
+            </div>
+          ) : (
+            <form onSubmit={(e) => void handleForgotPassword(e)} className="auth-form">
+              <div className="form-group">
+                <label className="form-label">Registered Email or Phone</label>
+                <div className="input-with-icon">
+                  <KeyRound size={16} />
+                  <input
+                    className="form-input"
+                    placeholder="you@example.com or 9876543210"
+                    value={resetIdentifier}
+                    onChange={(e) => setResetIdentifier(e.target.value)}
+                    required
+                  />
+                </div>
+              </div>
+
+              {error && <div className="form-error">{error}</div>}
+
+              {resetUnavailable && (
+                <div className="auth-info-box">
+                  <strong>Password reset endpoint not enabled yet</strong>
+                  <span>
+                    The current IQQA backend API doesn&apos;t include <code>POST /auth/forgot-password</code> yet. Please contact IQQA Support to reset your account password.
+                  </span>
+                  <button
+                    type="button"
+                    className="btn btn-outline btn-sm"
+                    style={{ alignSelf: 'flex-start', marginTop: 4 }}
+                    onClick={() => {
+                      onClose?.();
+                      navigate('/support');
+                    }}
+                  >
+                    Contact Support
+                  </button>
+                </div>
+              )}
+
+              <button
+                type="submit"
+                className="btn btn-primary btn-full"
+                style={{ minHeight: 46 }}
+                disabled={submitting}
+              >
+                {submitting ? 'Sending request...' : 'Send Reset Instructions'}
+              </button>
+            </form>
+          )}
+        </div>
       )}
 
       <div className="auth-local-note">
@@ -353,7 +512,7 @@ export const AuthModal: React.FC = () => {
         onClick={(e) => e.stopPropagation()}
         role="dialog"
         aria-modal="true"
-        aria-label="Login or Register"
+        aria-label="Login, Register, or Reset Password"
       >
         <AuthFormCard
           initialTab={authModalTab}

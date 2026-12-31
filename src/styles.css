@@ -2504,6 +2504,64 @@ img {
   cursor: pointer;
 }
 
+.auth-forgot-link {
+  background: none;
+  border: none;
+  padding: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: #0a0a0a;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.auth-back-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: none;
+  border: none;
+  padding: 0;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--secondary-text);
+  cursor: pointer;
+  align-self: flex-start;
+}
+
+.auth-back-link:hover {
+  color: #0a0a0a;
+}
+
+.auth-status-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 8px;
+  padding: 18px 16px;
+  border-radius: 12px;
+  background: var(--secondary-bg);
+  border: 1px solid var(--card-border);
+}
+
+.auth-info-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 11px 12px;
+  border-radius: 10px;
+  background: var(--secondary-bg);
+  border: 1px solid #d4d4d8;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--primary-text);
+}
+
+.auth-info-box span {
+  color: var(--secondary-text);
+}
+
 .auth-local-note {
   margin-top: 14px;
   padding-top: 12px;
@@ -2605,4 +2663,201 @@ img {
   gap: 6px;
   font-size: 11.5px;
   color: var(--muted-text);
+}
+
+/* Zepto-style Customer Delivery Location Map (Leaflet) */
+.dlm-card {
+  border: 1px solid var(--card-border);
+  border-radius: 14px;
+  overflow: hidden;
+  background: var(--white);
+}
+
+.dlm-map-wrap {
+  position: relative;
+  width: 100%;
+  background: #f4f4f5;
+  overflow: hidden;
+}
+
+.dlm-map-canvas {
+  width: 100%;
+  height: 100%;
+  z-index: 1;
+}
+
+.dlm-center-pin {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -100%);
+  z-index: 500;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  pointer-events: none;
+  transition: transform 0.16s ease;
+}
+
+.dlm-center-pin.moving {
+  transform: translate(-50%, calc(-100% - 10px));
+}
+
+.dlm-pin-bubble {
+  background: #0a0a0a;
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 5px 10px;
+  border-radius: 8px;
+  white-space: nowrap;
+  margin-bottom: 6px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.24);
+}
+
+.dlm-pin-head {
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  background: #0a0a0a;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+}
+
+.dlm-pin-head span {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: #ffffff;
+}
+
+.dlm-pin-stem {
+  width: 3px;
+  height: 11px;
+  background: #0a0a0a;
+  border-radius: 0 0 3px 3px;
+}
+
+.dlm-pin-shadow {
+  width: 14px;
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.26);
+  margin-top: -1px;
+  transition: transform 0.16s ease, opacity 0.16s ease;
+}
+
+.dlm-center-pin.moving .dlm-pin-shadow {
+  transform: scale(0.75);
+  opacity: 0.45;
+}
+
+.dlm-pin-icon {
+  background: transparent;
+  border: none;
+}
+
+.dlm-static-pin {
+  width: 26px;
+  height: 26px;
+  border-radius: 999px 999px 999px 0;
+  background: #0a0a0a;
+  transform: rotate(-45deg);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.28);
+}
+
+.dlm-static-pin span {
+  width: 9px;
+  height: 9px;
+  border-radius: 999px;
+  background: #ffffff;
+}
+
+.dlm-locate-btn {
+  position: absolute;
+  left: 50%;
+  bottom: 12px;
+  transform: translateX(-50%);
+  z-index: 500;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 14px;
+  border-radius: 999px;
+  border: 1px solid #d4d4d8;
+  background: #ffffff;
+  color: #0a0a0a;
+  font-size: 12px;
+  font-weight: 700;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.16);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.dlm-locate-btn:hover:not(:disabled) {
+  background: #f4f4f5;
+}
+
+.dlm-locate-btn:disabled {
+  opacity: 0.7;
+  cursor: wait;
+}
+
+.dlm-footer {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 12px;
+  border-top: 1px solid var(--card-border);
+  background: var(--white);
+}
+
+.dlm-footer-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  background: var(--secondary-bg);
+  color: #0a0a0a;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.dlm-footer-text {
+  min-width: 0;
+  flex: 1;
+}
+
+.dlm-footer-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--primary-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dlm-footer-sub {
+  font-size: 11.5px;
+  color: var(--secondary-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-top: 1px;
+}
+
+.dlm-map-canvas .leaflet-control-zoom a {
+  background: #ffffff;
+  color: #0a0a0a;
+  border-color: #d4d4d8;
+}
+
+.dlm-map-canvas .leaflet-control-zoom a:hover {
+  background: #f4f4f5;
 }

@@ -2,7 +2,9 @@ import React from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowLeft, Check, Plus, Trash2 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { DEFAULT_COORDS } from '../services/api';
 import { formatFullAddress } from '../utils/formatters';
+import { DeliveryLocationMap } from '../components/DeliveryLocationMap';
 
 export const AddressesPage: React.FC = () => {
   const navigate = useNavigate();
@@ -32,6 +34,18 @@ export const AddressesPage: React.FC = () => {
             <Plus size={16} /> Add Address
           </button>
         </div>
+
+        {selectedAddress && (
+          <div style={{ marginBottom: 16 }}>
+            <DeliveryLocationMap
+              height={220}
+              lat={selectedAddress.latitude ?? DEFAULT_COORDS.latitude}
+              lng={selectedAddress.longitude ?? DEFAULT_COORDS.longitude}
+              label={`Delivering to ${selectedAddress.label}`}
+              sublabel={formatFullAddress(selectedAddress)}
+            />
+          </div>
+        )}
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           {addresses.map((addr) => {

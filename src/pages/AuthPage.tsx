@@ -1,9 +1,9 @@
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
-import { AuthFormCard } from '../components/AuthModal';
+import { AuthFormCard, AuthTab } from '../components/AuthModal';
 
 interface AuthPageProps {
-  initialTab?: 'login' | 'register';
+  initialTab?: AuthTab;
 }
 
 export const AuthPage: React.FC<AuthPageProps> = ({ initialTab = 'login' }) => {

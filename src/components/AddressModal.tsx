@@ -1,8 +1,9 @@
-import React, { useState } from 'react';
-import { Briefcase, Check, Crosshair, Home, MapPin, Plus, X } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { Briefcase, Check, Home, MapPin, Plus, X } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { DEFAULT_COORDS } from '../services/api';
 import { formatFullAddress } from '../utils/formatters';
+import { DeliveryLocationMap, reverseGeocode } from './DeliveryLocationMap';
 
 export const AddressModal: React.FC = () => {
   const {
@@ -23,10 +24,20 @@ export const AddressModal: React.FC = () => {
   const [locality, setLocality] = useState('');
   const [city, setCity] = useState('');
   const [pincode, setPincode] = useState('');
-  const [latitude, setLatitude] = useState<string>(String(DEFAULT_COORDS.latitude));
-  const [longitude, setLongitude] = useState<string>(String(DEFAULT_COORDS.longitude));
+
+  // Stored internally for backend delivery validation (never displayed as raw numbers)
+  const [dropLat, setDropLat] = useState<number>(selectedAddress?.latitude ?? DEFAULT_COORDS.latitude);
+  const [dropLng, setDropLng] = useState<number>(selectedAddress?.longitude ?? DEFAULT_COORDS.longitude);
+  const [detectedArea, setDetectedArea] = useState<string>('Move the map to pin your exact drop location');
   const [locating, setLocating] = useState(false);
   const [geoError, setGeoError] = useState<string | null>(null);
+  const geocodeTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (geocodeTimerRef.current) window.clearTimeout(geocodeTimerRef.current);
+    };
+  }, []);
 
   if (!addressModalOpen) return null;
 
@@ -36,21 +47,41 @@ export const AddressModal: React.FC = () => {
     setAddressModalOpen(false);
   };
 
+  const scheduleGeocode = (lat: number, lng: number) => {
+    if (geocodeTimerRef.current) window.clearTimeout(geocodeTimerRef.current);
+    setDetectedArea('Finding address...');
+    geocodeTimerRef.current = window.setTimeout(async () => {
+      const result = await reverseGeocode(lat, lng);
+      if (!result) {
+        setDetectedArea('Delivery pin selected');
+        return;
+      }
+      setDetectedArea(result.displayLabel);
+      if (result.street) setStreet(result.street);
+      if (result.locality) setLocality(result.locality);
+      if (result.city) setCity(result.city);
+      if (result.pincode) setPincode(result.pincode);
+    }, 450);
+  };
+
   const handleUseLocation = () => {
     if (!navigator.geolocation) {
-      setGeoError('Geolocation is not supported by your browser.');
+      setGeoError('Location access is not supported by your browser.');
       return;
     }
     setGeoError(null);
     setLocating(true);
     navigator.geolocation.getCurrentPosition(
       (pos) => {
-        setLatitude(pos.coords.latitude.toFixed(6));
-        setLongitude(pos.coords.longitude.toFixed(6));
+        const nextLat = pos.coords.latitude;
+        const nextLng = pos.coords.longitude;
+        setDropLat(nextLat);
+        setDropLng(nextLng);
+        scheduleGeocode(nextLat, nextLng);
         setLocating(false);
       },
-      (err) => {
-        setGeoError(err.message || 'Could not detect location. Please enter coordinates manually.');
+      () => {
+        setGeoError('Please allow location permission or drag the map to pick your spot.');
         setLocating(false);
       },
       { enableHighAccuracy: true, timeout: 10000 },
@@ -60,8 +91,6 @@ export const AddressModal: React.FC = () => {
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
     if (!houseLine.trim() || !city.trim() || !pincode.trim()) return;
-    const parsedLat = Number(latitude);
-    const parsedLng = Number(longitude);
     addAddress({
       label,
       fullName: fullName.trim() || 'IQQA Shopper',
@@ -71,8 +100,8 @@ export const AddressModal: React.FC = () => {
       locality: locality.trim(),
       city: city.trim(),
       pincode: pincode.trim(),
-      latitude: Number.isFinite(parsedLat) ? parsedLat : DEFAULT_COORDS.latitude,
-      longitude: Number.isFinite(parsedLng) ? parsedLng : DEFAULT_COORDS.longitude,
+      latitude: dropLat,
+      longitude: dropLng,
       isDefault: addresses.length === 0,
     });
     setHouseLine('');
@@ -85,17 +114,21 @@ export const AddressModal: React.FC = () => {
 
   return (
     <div className="modal-backdrop" onClick={close}>
-      <div className="modal-sheet" onClick={(e) => e.stopPropagation()}>
+      <div
+        className="modal-sheet"
+        style={{ maxWidth: adding ? 540 : 500 }}
+        onClick={(e) => e.stopPropagation()}
+      >
         <div
           style={{
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
-            marginBottom: 16,
+            marginBottom: 14,
           }}
         >
           <h3 style={{ margin: 0, fontSize: 18, fontWeight: 800 }}>
-            {adding ? 'Add New Address' : 'Select Delivery Location'}
+            {adding ? 'Confirm Delivery Location' : 'Select Delivery Location'}
           </h3>
           <button type="button" className="icon-circle-btn" onClick={close}>
             <X size={18} />
@@ -121,9 +154,9 @@ export const AddressModal: React.FC = () => {
                     padding: 14,
                     borderRadius: 12,
                     border: selected
-                      ? '2px solid var(--blinkit-green)'
+                      ? '2px solid #0a0a0a'
                       : '1px solid var(--card-border)',
-                    background: selected ? 'var(--blinkit-green-bg)' : 'var(--white)',
+                    background: selected ? 'var(--secondary-bg)' : 'var(--white)',
                     textAlign: 'left',
                     cursor: 'pointer',
                   }}
@@ -133,7 +166,8 @@ export const AddressModal: React.FC = () => {
                       width: 34,
                       height: 34,
                       borderRadius: 8,
-                      background: 'var(--secondary-bg)',
+                      background: selected ? '#0a0a0a' : 'var(--secondary-bg)',
+                      color: selected ? '#fff' : '#0a0a0a',
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'center',
@@ -154,7 +188,7 @@ export const AddressModal: React.FC = () => {
                       {formatFullAddress(addr)}
                     </div>
                   </div>
-                  {selected && <Check size={18} color="var(--blinkit-green)" />}
+                  {selected && <Check size={18} color="#0a0a0a" />}
                 </button>
               );
             })}
@@ -170,6 +204,26 @@ export const AddressModal: React.FC = () => {
           </div>
         ) : (
           <form onSubmit={handleSave} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+            <DeliveryLocationMap
+              interactive
+              height={230}
+              lat={dropLat}
+              lng={dropLng}
+              label={detectedArea}
+              sublabel="Drag map to adjust your exact delivery spot"
+              locating={locating}
+              onLocateClick={handleUseLocation}
+              onLocationChange={(lat, lng) => {
+                setDropLat(lat);
+                setDropLng(lng);
+                scheduleGeocode(lat, lng);
+              }}
+            />
+
+            {geoError && (
+              <div style={{ fontSize: 12, color: 'var(--accent-red)' }}>{geoError}</div>
+            )}
+
             <div className="chips-row">
               {['Home', 'Work', 'Other'].map((tag) => (
                 <button
@@ -182,6 +236,7 @@ export const AddressModal: React.FC = () => {
                 </button>
               ))}
             </div>
+
             <div className="form-grid-2">
               <input
                 className="form-input"
@@ -196,22 +251,23 @@ export const AddressModal: React.FC = () => {
                 onChange={(e) => setPhone(e.target.value)}
               />
             </div>
+
             <input
               className="form-input"
-              placeholder="House / Flat / Building *"
+              placeholder="House / Flat / Floor No. *"
               value={houseLine}
               onChange={(e) => setHouseLine(e.target.value)}
               required
             />
             <input
               className="form-input"
-              placeholder="Street / Road"
+              placeholder="Street / Building / Road"
               value={street}
               onChange={(e) => setStreet(e.target.value)}
             />
             <input
               className="form-input"
-              placeholder="Locality / Area"
+              placeholder="Area / Locality"
               value={locality}
               onChange={(e) => setLocality(e.target.value)}
             />
@@ -225,50 +281,13 @@ export const AddressModal: React.FC = () => {
               />
               <input
                 className="form-input"
-                placeholder="Pincode (6 digits) *"
+                placeholder="Pincode *"
                 value={pincode}
                 onChange={(e) => setPincode(e.target.value)}
                 required
               />
             </div>
 
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-                <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--secondary-text)' }}>
-                  Map Coordinates (for live store discovery)
-                </span>
-                <button
-                  type="button"
-                  className="btn btn-outline btn-sm"
-                  style={{ minHeight: 30, fontSize: 11.5 }}
-                  onClick={handleUseLocation}
-                  disabled={locating}
-                >
-                  <Crosshair size={13} /> {locating ? 'Locating...' : 'Use My Location'}
-                </button>
-              </div>
-              <div className="form-grid-2">
-                <input
-                  className="form-input"
-                  type="number"
-                  step="any"
-                  placeholder="Latitude"
-                  value={latitude}
-                  onChange={(e) => setLatitude(e.target.value)}
-                />
-                <input
-                  className="form-input"
-                  type="number"
-                  step="any"
-                  placeholder="Longitude"
-                  value={longitude}
-                  onChange={(e) => setLongitude(e.target.value)}
-                />
-              </div>
-              {geoError && (
-                <div style={{ fontSize: 11.5, color: 'var(--accent-red)' }}>{geoError}</div>
-              )}
-            </div>
             <div style={{ display: 'flex', gap: 10, marginTop: 4 }}>
               <button
                 type="button"
@@ -279,7 +298,7 @@ export const AddressModal: React.FC = () => {
                 Back
               </button>
               <button type="submit" className="btn btn-primary" style={{ flex: 1 }}>
-                Save Address
+                Save &amp; Continue
               </button>
             </div>
           </form>

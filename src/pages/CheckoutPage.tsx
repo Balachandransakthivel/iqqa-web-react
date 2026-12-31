@@ -15,10 +15,12 @@ import { useApp } from '../context/AppContext';
 import { formatCurrency, formatFullAddress } from '../utils/formatters';
 import { getRazorpayKey, loadRazorpayScript } from '../utils/razorpay';
 import { RazorpayDemoModal } from '../components/RazorpayDemoModal';
+import { DeliveryLocationMap } from '../components/DeliveryLocationMap';
 import {
   ApiError,
   BackendQuoteResponse,
   buildAddressSnapshot,
+  DEFAULT_COORDS,
   generateUuid,
   iqqaApi,
   isUuid,
@@ -622,12 +624,21 @@ export const CheckoutPage: React.FC = () => {
                 </button>
               </div>
               {selectedAddress ? (
-                <div style={{ fontSize: 13.5, lineHeight: 1.5 }}>
-                  <strong>{selectedAddress.label}</strong> • {selectedAddress.fullName} ({selectedAddress.phone})
-                  <div style={{ color: 'var(--secondary-text)' }}>
-                    {formatFullAddress(selectedAddress)}
+                <>
+                  <div style={{ fontSize: 13.5, lineHeight: 1.5, marginBottom: 12 }}>
+                    <strong>{selectedAddress.label}</strong> • {selectedAddress.fullName} ({selectedAddress.phone})
+                    <div style={{ color: 'var(--secondary-text)' }}>
+                      {formatFullAddress(selectedAddress)}
+                    </div>
                   </div>
-                </div>
+                  <DeliveryLocationMap
+                    height={190}
+                    lat={selectedAddress.latitude ?? DEFAULT_COORDS.latitude}
+                    lng={selectedAddress.longitude ?? DEFAULT_COORDS.longitude}
+                    label={`Delivering to ${selectedAddress.label}`}
+                    sublabel={formatFullAddress(selectedAddress)}
+                  />
+                </>
               ) : (
                 <div style={{ fontSize: 13.5, color: 'var(--accent-red)' }}>
                   Please select a delivery address to place your order.

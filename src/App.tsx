@@ -61,6 +61,7 @@ const AppShell: React.FC = () => {
           <Route path="/support" element={<HelpSupportPage />} />
           <Route path="/login" element={<AuthPage initialTab="login" />} />
           <Route path="/register" element={<AuthPage initialTab="register" />} />
+          <Route path="/forgot-password" element={<AuthPage initialTab="forgot" />} />
           <Route path="*" element={<HomePage />} />
         </Routes>
       </main>

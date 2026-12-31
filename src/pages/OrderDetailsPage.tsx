@@ -10,10 +10,12 @@ import {
 import { useApp } from '../context/AppContext';
 import {
   ApiError,
+  DEFAULT_COORDS,
   iqqaApi,
   mapBackendOrder,
   paiseToRupees,
 } from '../services/api';
+import { DeliveryLocationMap } from '../components/DeliveryLocationMap';
 import { loadRazorpayScript } from '../utils/razorpay';
 import { formatCurrency, formatFullAddress, formatOrderDate } from '../utils/formatters';
 import { statusBadgeMeta } from './OrdersPage';
@@ -247,17 +249,24 @@ export const OrderDetailsPage: React.FC = () => {
             ))}
           </div>
 
-          {/* Delivery address */}
+          {/* Delivery address map */}
           <div className="card card-padded">
             <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 14, fontWeight: 800, marginBottom: 6 }}>
-              <MapPin size={16} color="var(--blinkit-green)" /> Delivery Address
+              <MapPin size={16} color="var(--blinkit-green)" /> Delivery Location
             </div>
-            <div style={{ fontSize: 13.5 }}>
+            <div style={{ fontSize: 13.5, marginBottom: 12 }}>
               <strong>{order.deliveryAddress.label}</strong> • {order.deliveryAddress.fullName}
               <div style={{ color: 'var(--secondary-text)', marginTop: 2 }}>
                 {formatFullAddress(order.deliveryAddress)}
               </div>
             </div>
+            <DeliveryLocationMap
+              height={190}
+              lat={order.deliveryAddress.latitude ?? DEFAULT_COORDS.latitude}
+              lng={order.deliveryAddress.longitude ?? DEFAULT_COORDS.longitude}
+              label="Order Drop Location"
+              sublabel={formatFullAddress(order.deliveryAddress)}
+            />
           </div>
 
           {/* Refunds (backend orders) */}
