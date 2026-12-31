@@ -10,12 +10,11 @@ import {
   User,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
-import { PRODUCTS } from '../data/catalog';
 import { ProductCard } from '../components/ProductCard';
 
 export const ProfilePage: React.FC = () => {
   const navigate = useNavigate();
-  const { user, updateUser, logoutDemo, openAuthModal, favorites } = useApp();
+  const { user, updateUser, logoutDemo, openAuthModal, favorites, products } = useApp();
 
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState(user.name);
@@ -29,12 +28,12 @@ export const ProfilePage: React.FC = () => {
     setPhone(user.phone);
   }, [user]);
 
-  const favProducts = PRODUCTS.filter((p) => favorites.includes(p.id));
+  const favProducts = products.filter((p) => favorites.includes(p.id));
 
-  const handleSave = (e: React.FormEvent) => {
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    updateUser({ name, email, phone, isGuest: false });
-    setEditing(false);
+    const res = await updateUser({ name, email, phone, isGuest: false });
+    if (res.ok) setEditing(false);
   };
 
   return (

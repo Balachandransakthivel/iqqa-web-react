@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowLeft, Clock, Search, Trash2, X } from 'lucide-react';
-import { CATEGORIES, POPULAR_SEARCHES, PRODUCTS } from '../data/catalog';
+import { POPULAR_SEARCHES } from '../data/catalog';
 import { useApp } from '../context/AppContext';
 import { ProductSortOption } from '../types';
 import { ProductCard } from '../components/ProductCard';
@@ -9,7 +9,13 @@ import { getDiscountPercentage } from '../utils/formatters';
 
 export const SearchPage: React.FC = () => {
   const navigate = useNavigate();
-  const { recentSearches, addRecentSearch, clearRecentSearches } = useApp();
+  const {
+    categories,
+    products,
+    recentSearches,
+    addRecentSearch,
+    clearRecentSearches,
+  } = useApp();
 
   const [query, setQuery] = useState('');
   const [sortBy, setSortBy] = useState<ProductSortOption>('popularity');
@@ -18,8 +24,8 @@ export const SearchPage: React.FC = () => {
   const results = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q) return [];
-    let list = PRODUCTS.filter((p) => {
-      const cat = CATEGORIES.find((c) => c.id === p.categoryId);
+    let list = products.filter((p) => {
+      const cat = categories.find((c) => c.id === p.categoryId);
       return (
         p.name.toLowerCase().includes(q) ||
         p.description.toLowerCase().includes(q) ||
@@ -47,7 +53,7 @@ export const SearchPage: React.FC = () => {
         sorted.sort((a, b) => b.popularity - a.popularity);
     }
     return sorted;
-  }, [query, sortBy, inStockOnly]);
+  }, [query, sortBy, inStockOnly, products, categories]);
 
   const applyTerm = (term: string) => {
     setQuery(term);
@@ -152,7 +158,7 @@ export const SearchPage: React.FC = () => {
               Browse by Category
             </h2>
             <div className="category-grid">
-              {CATEGORIES.map((cat) => (
+              {categories.map((cat) => (
                 <button
                   key={cat.id}
                   type="button"

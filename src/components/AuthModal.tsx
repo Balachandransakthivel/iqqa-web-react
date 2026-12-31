@@ -30,6 +30,7 @@ export const AuthFormCard: React.FC<AuthFormProps> = ({
   const [confirmPassword, setConfirmPassword] = useState('');
 
   const [showPassword, setShowPassword] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -37,35 +38,53 @@ export const AuthFormCard: React.FC<AuthFormProps> = ({
     setError(null);
   }, [initialTab]);
 
-  const handleLogin = (e: React.FormEvent) => {
+  const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
-    const res = loginWithPassword(identifier, loginPassword);
-    if (!res.ok) {
-      setError(res.message);
-      return;
+    setSubmitting(true);
+    try {
+      const res = await loginWithPassword(identifier, loginPassword);
+      if (!res.ok) {
+        setError(res.message);
+        return;
+      }
+      onSuccess?.();
+    } finally {
+      setSubmitting(false);
     }
-    onSuccess?.();
   };
 
-  const handleRegister = (e: React.FormEvent) => {
+  const handleRegister = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    if (!email.trim() && !phone.trim()) {
+      setError('Please enter at least an email or phone number.');
+      return;
+    }
+    if (regPassword.length < 12) {
+      setError('Password must be at least 12 characters long.');
+      return;
+    }
     if (regPassword !== confirmPassword) {
       setError('Passwords do not match.');
       return;
     }
-    const res = registerAccount({
-      name,
-      email,
-      phone,
-      password: regPassword,
-    });
-    if (!res.ok) {
-      setError(res.message);
-      return;
+    setSubmitting(true);
+    try {
+      const res = await registerAccount({
+        name,
+        email: email.trim() || undefined,
+        phone: phone.trim() || undefined,
+        password: regPassword,
+      });
+      if (!res.ok) {
+        setError(res.message);
+        return;
+      }
+      onSuccess?.();
+    } finally {
+      setSubmitting(false);
     }
-    onSuccess?.();
   };
 
   return (
@@ -91,8 +110,8 @@ export const AuthFormCard: React.FC<AuthFormProps> = ({
             </h2>
             <p style={{ margin: '2px 0 0', fontSize: 12.5, color: 'var(--secondary-text)' }}>
               {tab === 'login'
-                ? 'Login to your IQQA account'
-                : 'Register for faster checkout & order tracking'}
+                ? 'Sign in with your IQQA customer account'
+                : 'Register to browse live stores & place orders'}
             </p>
           </div>
         </div>
@@ -137,7 +156,7 @@ export const AuthFormCard: React.FC<AuthFormProps> = ({
       </div>
 
       {tab === 'login' ? (
-        <form onSubmit={handleLogin} className="auth-form">
+        <form onSubmit={(e) => void handleLogin(e)} className="auth-form">
           <div className="form-group">
             <label className="form-label">Email or Phone Number</label>
             <div className="input-with-icon">
@@ -177,8 +196,13 @@ export const AuthFormCard: React.FC<AuthFormProps> = ({
 
           {error && <div className="form-error">{error}</div>}
 
-          <button type="submit" className="btn btn-primary btn-full" style={{ minHeight: 46 }}>
-            Login
+          <button
+            type="submit"
+            className="btn btn-primary btn-full"
+            style={{ minHeight: 46 }}
+            disabled={submitting}
+          >
+            {submitting ? 'Signing in...' : 'Login'}
           </button>
 
           <p className="auth-switch-hint">
@@ -195,7 +219,7 @@ export const AuthFormCard: React.FC<AuthFormProps> = ({
           </p>
         </form>
       ) : (
-        <form onSubmit={handleRegister} className="auth-form">
+        <form onSubmit={(e) => void handleRegister(e)} className="auth-form">
           <div className="form-group">
             <label className="form-label">Full Name</label>
             <div className="input-with-icon">
@@ -221,13 +245,12 @@ export const AuthFormCard: React.FC<AuthFormProps> = ({
                   placeholder="you@example.com"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  required
                 />
               </div>
             </div>
 
             <div className="form-group">
-              <label className="form-label">Phone</label>
+              <label className="form-label">Phone (optional if email)</label>
               <div className="input-with-icon">
                 <Phone size={16} />
                 <input
@@ -236,7 +259,6 @@ export const AuthFormCard: React.FC<AuthFormProps> = ({
                   placeholder="9876543210"
                   value={phone}
                   onChange={(e) => setPhone(e.target.value)}
-                  required
                 />
               </div>
             </div>
@@ -244,13 +266,14 @@ export const AuthFormCard: React.FC<AuthFormProps> = ({
 
           <div className="form-grid-2">
             <div className="form-group">
-              <label className="form-label">Password</label>
+              <label className="form-label">Password (min 12 chars)</label>
               <div className="input-with-icon">
                 <Lock size={16} />
                 <input
                   className="form-input"
                   type={showPassword ? 'text' : 'password'}
-                  placeholder="Min 6 chars"
+                  placeholder="Min 12 characters"
+                  minLength={12}
                   value={regPassword}
                   onChange={(e) => setRegPassword(e.target.value)}
                   required
@@ -265,7 +288,8 @@ export const AuthFormCard: React.FC<AuthFormProps> = ({
                 <input
                   className="form-input"
                   type={showPassword ? 'text' : 'password'}
-                  placeholder="Re-enter"
+                  placeholder="Re-enter password"
+                  minLength={12}
                   value={confirmPassword}
                   onChange={(e) => setConfirmPassword(e.target.value)}
                   required
@@ -285,8 +309,13 @@ export const AuthFormCard: React.FC<AuthFormProps> = ({
 
           {error && <div className="form-error">{error}</div>}
 
-          <button type="submit" className="btn btn-primary btn-full" style={{ minHeight: 46 }}>
-            Create Account
+          <button
+            type="submit"
+            className="btn btn-primary btn-full"
+            style={{ minHeight: 46 }}
+            disabled={submitting}
+          >
+            {submitting ? 'Creating account...' : 'Create Account'}
           </button>
 
           <p className="auth-switch-hint">
@@ -305,7 +334,7 @@ export const AuthFormCard: React.FC<AuthFormProps> = ({
       )}
 
       <div className="auth-local-note">
-        Accounts are stored locally in your browser (<code>localStorage</code>) for this standalone app.
+        Connected to the shared IQQA customer API (HttpOnly session cookie).
       </div>
     </div>
   );

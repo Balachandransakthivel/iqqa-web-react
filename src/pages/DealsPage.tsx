@@ -1,25 +1,29 @@
 import React, { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Tag } from 'lucide-react';
-import { PRODUCTS, PROMO_BANNERS } from '../data/catalog';
+import { PROMO_BANNERS } from '../data/catalog';
+import { useApp } from '../context/AppContext';
 import { BannerCarousel } from '../components/BannerCarousel';
 import { ProductCard } from '../components/ProductCard';
 import { getDiscountPercentage } from '../utils/formatters';
 
 export const DealsPage: React.FC = () => {
   const navigate = useNavigate();
+  const { products } = useApp();
   const [minDiscount, setMinDiscount] = useState<number>(0);
 
   const dealProducts = useMemo(() => {
-    return PRODUCTS.filter((p) => {
-      const d = getDiscountPercentage(p.price, p.mrp);
-      return d > 0 && d >= minDiscount;
-    }).sort(
-      (a, b) =>
-        getDiscountPercentage(b.price, b.mrp) -
-        getDiscountPercentage(a.price, a.mrp),
-    );
-  }, [minDiscount]);
+    return products
+      .filter((p) => {
+        const d = getDiscountPercentage(p.price, p.mrp);
+        return d > 0 && d >= minDiscount;
+      })
+      .sort(
+        (a, b) =>
+          getDiscountPercentage(b.price, b.mrp) -
+          getDiscountPercentage(a.price, a.mrp),
+      );
+  }, [products, minDiscount]);
 
   return (
     <div className="container" style={{ paddingTop: 20 }}>

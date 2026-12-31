@@ -99,6 +99,8 @@ export interface Address {
   city: string;
   pincode: string;
   isDefault: boolean;
+  latitude?: number;
+  longitude?: number;
 }
 
 export type OrderStatus =
@@ -121,6 +123,22 @@ export interface OrderItem {
   quantity: number;
 }
 
+export interface OrderRefund {
+  id: string;
+  amountPaise: number;
+  status: 'QUEUED' | 'PENDING' | 'PROCESSED' | 'FAILED';
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface OrderStoreSummary {
+  id: string;
+  storeId: string;
+  storeName: string;
+  pickupAddress?: string;
+  status: string;
+}
+
 export interface OrderModel {
   id: string;
   orderNumber: string;
@@ -132,12 +150,19 @@ export interface OrderModel {
   deliveryCharge: number;
   finalTotal: number;
   paymentMethod: string;
-  paymentStatus: 'PAID' | 'PENDING' | 'COD' | 'REFUNDED';
+  paymentStatus: 'PAID' | 'PENDING' | 'COD' | 'REFUNDED' | 'FAILED' | 'AUTHORIZED' | 'EXPIRED';
   paymentId?: string;
   couponCode?: string;
   deliveryAddress: Address;
   status: OrderStatus;
+  rawStatus?: string;
   deliveryCode?: string;
+  deliveryCodeExpiresAt?: string;
+  isBackendOrder?: boolean;
+  refunds?: OrderRefund[];
+  stores?: OrderStoreSummary[];
+  canRetryPayment?: boolean;
+  paymentExpiresAt?: string;
 }
 
 export interface Coupon {

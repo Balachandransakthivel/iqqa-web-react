@@ -21,6 +21,7 @@ interface CartDrawerProps {
 export const CartDrawer: React.FC<CartDrawerProps> = ({ open, onClose }) => {
   const navigate = useNavigate();
   const {
+    isBackendAuth,
     cart,
     totalItemCount,
     subtotal,
@@ -101,20 +102,29 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({ open, onClose }) => {
           ) : (
             <>
               {/* Free Delivery Progress */}
-              <div className="free-delivery-card">
-                <div className={`free-delivery-text ${freeDeliveryUnlocked ? 'unlocked' : ''}`}>
-                  <Truck size={15} />
-                  {freeDeliveryUnlocked
-                    ? "You've unlocked FREE delivery!"
-                    : `Add ${formatCurrency(freeDeliveryRemaining)} more for FREE delivery`}
+              {isBackendAuth ? (
+                <div className="free-delivery-card">
+                  <div className="free-delivery-text">
+                    <Truck size={15} />
+                    Delivery fee &amp; stock verified at checkout for your PIN code
+                  </div>
                 </div>
-                <div className="progress-track">
-                  <div
-                    className={`progress-fill ${freeDeliveryUnlocked ? 'unlocked' : ''}`}
-                    style={{ width: `${freeDeliveryUnlocked ? 100 : progress}%` }}
-                  />
+              ) : (
+                <div className="free-delivery-card">
+                  <div className={`free-delivery-text ${freeDeliveryUnlocked ? 'unlocked' : ''}`}>
+                    <Truck size={15} />
+                    {freeDeliveryUnlocked
+                      ? "You've unlocked FREE delivery!"
+                      : `Add ${formatCurrency(freeDeliveryRemaining)} more for FREE delivery`}
+                  </div>
+                  <div className="progress-track">
+                    <div
+                      className={`progress-fill ${freeDeliveryUnlocked ? 'unlocked' : ''}`}
+                      style={{ width: `${freeDeliveryUnlocked ? 100 : progress}%` }}
+                    />
+                  </div>
                 </div>
-              </div>
+              )}
 
               {/* Shipment Card (Blinkit style) */}
               <div className="card">
@@ -215,7 +225,8 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({ open, onClose }) => {
                 ))}
               </div>
 
-              {/* Coupons */}
+              {/* Coupons (local demo mode only — backend has no coupon route) */}
+              {!isBackendAuth && (
               <div className="card card-padded">
                 <div
                   style={{
@@ -303,6 +314,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({ open, onClose }) => {
                   </>
                 )}
               </div>
+              )}
 
               {/* Bill Details */}
               <div className="card card-padded">

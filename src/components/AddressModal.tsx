@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { Briefcase, Check, Home, MapPin, Plus, X } from 'lucide-react';
+import { Briefcase, Check, Crosshair, Home, MapPin, Plus, X } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { DEFAULT_COORDS } from '../services/api';
 import { formatFullAddress } from '../utils/formatters';
 
 export const AddressModal: React.FC = () => {
@@ -22,17 +23,45 @@ export const AddressModal: React.FC = () => {
   const [locality, setLocality] = useState('');
   const [city, setCity] = useState('');
   const [pincode, setPincode] = useState('');
+  const [latitude, setLatitude] = useState<string>(String(DEFAULT_COORDS.latitude));
+  const [longitude, setLongitude] = useState<string>(String(DEFAULT_COORDS.longitude));
+  const [locating, setLocating] = useState(false);
+  const [geoError, setGeoError] = useState<string | null>(null);
 
   if (!addressModalOpen) return null;
 
   const close = () => {
     setAdding(false);
+    setGeoError(null);
     setAddressModalOpen(false);
+  };
+
+  const handleUseLocation = () => {
+    if (!navigator.geolocation) {
+      setGeoError('Geolocation is not supported by your browser.');
+      return;
+    }
+    setGeoError(null);
+    setLocating(true);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setLatitude(pos.coords.latitude.toFixed(6));
+        setLongitude(pos.coords.longitude.toFixed(6));
+        setLocating(false);
+      },
+      (err) => {
+        setGeoError(err.message || 'Could not detect location. Please enter coordinates manually.');
+        setLocating(false);
+      },
+      { enableHighAccuracy: true, timeout: 10000 },
+    );
   };
 
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
     if (!houseLine.trim() || !city.trim() || !pincode.trim()) return;
+    const parsedLat = Number(latitude);
+    const parsedLng = Number(longitude);
     addAddress({
       label,
       fullName: fullName.trim() || 'IQQA Shopper',
@@ -42,6 +71,8 @@ export const AddressModal: React.FC = () => {
       locality: locality.trim(),
       city: city.trim(),
       pincode: pincode.trim(),
+      latitude: Number.isFinite(parsedLat) ? parsedLat : DEFAULT_COORDS.latitude,
+      longitude: Number.isFinite(parsedLng) ? parsedLng : DEFAULT_COORDS.longitude,
       isDefault: addresses.length === 0,
     });
     setHouseLine('');
@@ -194,11 +225,49 @@ export const AddressModal: React.FC = () => {
               />
               <input
                 className="form-input"
-                placeholder="Pincode *"
+                placeholder="Pincode (6 digits) *"
                 value={pincode}
                 onChange={(e) => setPincode(e.target.value)}
                 required
               />
+            </div>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--secondary-text)' }}>
+                  Map Coordinates (for live store discovery)
+                </span>
+                <button
+                  type="button"
+                  className="btn btn-outline btn-sm"
+                  style={{ minHeight: 30, fontSize: 11.5 }}
+                  onClick={handleUseLocation}
+                  disabled={locating}
+                >
+                  <Crosshair size={13} /> {locating ? 'Locating...' : 'Use My Location'}
+                </button>
+              </div>
+              <div className="form-grid-2">
+                <input
+                  className="form-input"
+                  type="number"
+                  step="any"
+                  placeholder="Latitude"
+                  value={latitude}
+                  onChange={(e) => setLatitude(e.target.value)}
+                />
+                <input
+                  className="form-input"
+                  type="number"
+                  step="any"
+                  placeholder="Longitude"
+                  value={longitude}
+                  onChange={(e) => setLongitude(e.target.value)}
+                />
+              </div>
+              {geoError && (
+                <div style={{ fontSize: 11.5, color: 'var(--accent-red)' }}>{geoError}</div>
+              )}
             </div>
             <div style={{ display: 'flex', gap: 10, marginTop: 4 }}>
               <button

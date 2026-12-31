@@ -16,6 +16,7 @@ import { QuantitySelector } from '../components/QuantitySelector';
 export const CartPage: React.FC = () => {
   const navigate = useNavigate();
   const {
+    isBackendAuth,
     cart,
     totalItemCount,
     subtotal,
@@ -101,20 +102,29 @@ export const CartPage: React.FC = () => {
 
         <div className="two-col-layout">
           <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-            <div className="free-delivery-card">
-              <div className={`free-delivery-text ${freeDeliveryUnlocked ? 'unlocked' : ''}`}>
-                <Truck size={16} />
-                {freeDeliveryUnlocked
-                  ? "You've unlocked FREE delivery!"
-                  : `Add ${formatCurrency(freeDeliveryRemaining)} more to unlock free delivery`}
+            {isBackendAuth ? (
+              <div className="free-delivery-card">
+                <div className="free-delivery-text">
+                  <Truck size={16} />
+                  Delivery fee &amp; stock will be validated at checkout for your PIN code
+                </div>
               </div>
-              <div className="progress-track">
-                <div
-                  className={`progress-fill ${freeDeliveryUnlocked ? 'unlocked' : ''}`}
-                  style={{ width: `${freeDeliveryUnlocked ? 100 : progress}%` }}
-                />
+            ) : (
+              <div className="free-delivery-card">
+                <div className={`free-delivery-text ${freeDeliveryUnlocked ? 'unlocked' : ''}`}>
+                  <Truck size={16} />
+                  {freeDeliveryUnlocked
+                    ? "You've unlocked FREE delivery!"
+                    : `Add ${formatCurrency(freeDeliveryRemaining)} more to unlock free delivery`}
+                </div>
+                <div className="progress-track">
+                  <div
+                    className={`progress-fill ${freeDeliveryUnlocked ? 'unlocked' : ''}`}
+                    style={{ width: `${freeDeliveryUnlocked ? 100 : progress}%` }}
+                  />
+                </div>
               </div>
-            </div>
+            )}
 
             <div className="card">
               {cart.map((item, idx) => (
@@ -223,7 +233,8 @@ export const CartPage: React.FC = () => {
               </div>
             </div>
 
-            {/* Coupon Card */}
+            {/* Coupon Card (local demo mode only — backend has no coupon route) */}
+            {!isBackendAuth && (
             <div className="card card-padded">
               <div
                 style={{
@@ -334,6 +345,7 @@ export const CartPage: React.FC = () => {
                 </>
               )}
             </div>
+            )}
 
             {/* Bill Summary */}
             <div className="card card-padded">

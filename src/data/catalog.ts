@@ -988,6 +988,8 @@ export const DEFAULT_ADDRESSES: Address[] = [
     city: 'Bengaluru',
     pincode: '560038',
     isDefault: true,
+    latitude: 12.9784,
+    longitude: 77.6408,
   },
   {
     id: 'addr-work',
@@ -1000,6 +1002,8 @@ export const DEFAULT_ADDRESSES: Address[] = [
     city: 'Bengaluru',
     pincode: '560034',
     isDefault: false,
+    latitude: 12.9352,
+    longitude: 77.6245,
   },
 ];
 

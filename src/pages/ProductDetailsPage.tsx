@@ -8,8 +8,9 @@ import {
   Store,
   Truck,
 } from 'lucide-react';
-import { CATEGORIES, PRODUCTS } from '../data/catalog';
 import { useApp } from '../context/AppContext';
+import { Product } from '../types';
+import { DEFAULT_COORDS, iqqaApi, isUuid, mapListingToProduct } from '../services/api';
 import { formatCurrency, getDiscountPercentage } from '../utils/formatters';
 import { FoodTypeMark } from '../components/FoodTypeMark';
 import { QuantitySelector } from '../components/QuantitySelector';
@@ -19,6 +20,10 @@ export const ProductDetailsPage: React.FC = () => {
   const { productId } = useParams();
   const navigate = useNavigate();
   const {
+    isBackendAuth,
+    selectedAddress,
+    categories,
+    products,
     addToCart,
     incrementItem,
     decrementItem,
@@ -27,12 +32,50 @@ export const ProductDetailsPage: React.FC = () => {
     toggleFavorite,
   } = useApp();
 
-  const product = PRODUCTS.find((p) => p.id === productId);
+  const localProduct = products.find((p) => p.id === productId);
+  const [fetchedProduct, setFetchedProduct] = useState<Product | null>(null);
+  const [loadingDetail, setLoadingDetail] = useState(false);
   const [selectedVariantIdx, setSelectedVariantIdx] = useState(0);
 
   useEffect(() => {
     setSelectedVariantIdx(0);
+    setFetchedProduct(null);
   }, [productId]);
+
+  useEffect(() => {
+    if (localProduct || !isBackendAuth || !isUuid(productId)) return;
+    let cancelled = false;
+    setLoadingDetail(true);
+    iqqaApi
+      .discoverById(productId!, {
+        latitude: selectedAddress?.latitude ?? DEFAULT_COORDS.latitude,
+        longitude: selectedAddress?.longitude ?? DEFAULT_COORDS.longitude,
+      })
+      .then((res) => {
+        if (!cancelled) setFetchedProduct(mapListingToProduct(res.data));
+      })
+      .catch(() => {
+        if (!cancelled) setFetchedProduct(null);
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingDetail(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [localProduct, isBackendAuth, productId, selectedAddress?.latitude, selectedAddress?.longitude]);
+
+  const product = localProduct ?? fetchedProduct;
+
+  if (loadingDetail && !product) {
+    return (
+      <div className="container" style={{ paddingTop: 40 }}>
+        <div className="empty-state card">
+          <h2>Loading product...</h2>
+        </div>
+      </div>
+    );
+  }
 
   if (!product) {
     return (
@@ -47,14 +90,14 @@ export const ProductDetailsPage: React.FC = () => {
     );
   }
 
-  const category = CATEGORIES.find((c) => c.id === product.categoryId);
+  const category = categories.find((c) => c.id === product.categoryId);
   const variant = product.variants[selectedVariantIdx] ?? product.variants[0];
   const discount = getDiscountPercentage(variant.price, variant.mrp);
   const qty = getProductQuantity(product.id, variant.id);
   const isFav = favorites.includes(product.id);
-  const related = PRODUCTS.filter(
-    (p) => p.categoryId === product.categoryId && p.id !== product.id,
-  ).slice(0, 5);
+  const related = products
+    .filter((p) => p.categoryId === product.categoryId && p.id !== product.id)
+    .slice(0, 5);
 
   return (
     <div className="container" style={{ paddingTop: 18 }}>

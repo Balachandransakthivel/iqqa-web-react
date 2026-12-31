@@ -1,10 +1,11 @@
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowRight } from 'lucide-react';
-import { CATEGORIES, CATEGORY_SECTIONS } from '../data/catalog';
+import { useApp } from '../context/AppContext';
 
 export const CategoriesPage: React.FC = () => {
   const navigate = useNavigate();
+  const { categories, categorySections } = useApp();
 
   return (
     <div className="container" style={{ paddingTop: 22 }}>
@@ -17,7 +18,7 @@ export const CategoriesPage: React.FC = () => {
 
       {/* Featured Highlight Cards */}
       <section className="promo-category-grid" style={{ marginBottom: 28 }}>
-        {CATEGORIES.slice(0, 4).map((cat) => (
+        {categories.slice(0, 4).map((cat) => (
           <button
             key={cat.id}
             type="button"
@@ -39,8 +40,8 @@ export const CategoriesPage: React.FC = () => {
       </section>
 
       {/* Grouped Sections */}
-      {CATEGORY_SECTIONS.map((sec) => {
-        const items = CATEGORIES.filter((c) => c.sectionId === sec.id);
+      {categorySections.map((sec) => {
+        const items = categories.filter((c) => c.sectionId === sec.id);
         if (items.length === 0) return null;
         return (
           <section key={sec.id} style={{ marginBottom: 30 }}>

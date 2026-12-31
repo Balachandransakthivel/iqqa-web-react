@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, SlidersHorizontal } from 'lucide-react';
-import { CATEGORIES, PRODUCTS } from '../data/catalog';
+import { useApp } from '../context/AppContext';
 import { ProductSortOption } from '../types';
 import { ProductCard } from '../components/ProductCard';
 import { getDiscountPercentage } from '../utils/formatters';
@@ -9,8 +9,9 @@ import { getDiscountPercentage } from '../utils/formatters';
 export const CategoryProductsPage: React.FC = () => {
   const { categoryId } = useParams();
   const navigate = useNavigate();
+  const { categories, products } = useApp();
 
-  const category = CATEGORIES.find((c) => c.id === categoryId) ?? CATEGORIES[0];
+  const category = categories.find((c) => c.id === categoryId) ?? categories[0];
   const [selectedSubId, setSelectedSubId] = useState<string>('all');
   const [sortBy, setSortBy] = useState<ProductSortOption>('popularity');
   const [offersOnly, setOffersOnly] = useState(false);
@@ -20,7 +21,8 @@ export const CategoryProductsPage: React.FC = () => {
   }, [category.id]);
 
   const filteredProducts = useMemo(() => {
-    let list = PRODUCTS.filter((p) => p.categoryId === category.id);
+    if (!category) return [];
+    let list = products.filter((p) => p.categoryId === category.id);
     if (selectedSubId !== 'all') {
       list = list.filter((p) => p.subcategoryId === selectedSubId);
     }
@@ -48,7 +50,17 @@ export const CategoryProductsPage: React.FC = () => {
         sorted.sort((a, b) => b.popularity - a.popularity);
     }
     return sorted;
-  }, [category.id, selectedSubId, sortBy, offersOnly]);
+  }, [category, products, selectedSubId, sortBy, offersOnly]);
+
+  if (!category) {
+    return (
+      <div className="container" style={{ paddingTop: 40 }}>
+        <div className="empty-state card">
+          <h2>No categories available</h2>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="container" style={{ paddingTop: 18 }}>
@@ -73,7 +85,7 @@ export const CategoryProductsPage: React.FC = () => {
 
       {/* Category switcher pills */}
       <div className="chips-row scroll-mobile" style={{ marginBottom: 16 }}>
-        {CATEGORIES.map((c) => (
+        {categories.map((c) => (
           <button
             key={c.id}
             type="button"

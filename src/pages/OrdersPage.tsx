@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ChevronRight, ReceiptText } from 'lucide-react';
+import { ChevronRight, ReceiptText, RefreshCw } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { OrderStatus } from '../types';
 import { formatCurrency, formatOrderDate } from '../utils/formatters';
@@ -30,7 +30,7 @@ export function statusBadgeMeta(status: OrderStatus): { label: string; cls: stri
 
 export const OrdersPage: React.FC = () => {
   const navigate = useNavigate();
-  const { orders } = useApp();
+  const { orders, ordersLoading, isBackendAuth, refreshOrders } = useApp();
   const [filter, setFilter] = useState<Filter>('all');
 
   const visibleOrders = orders.filter((o) => {
@@ -43,9 +43,19 @@ export const OrdersPage: React.FC = () => {
   return (
     <div className="page-muted" style={{ paddingTop: 20, paddingBottom: 40 }}>
       <div className="container">
-        <h1 className="page-title" style={{ marginBottom: 14 }}>
-          Orders
-        </h1>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14, gap: 10 }}>
+          <h1 className="page-title">Orders</h1>
+          {isBackendAuth && (
+            <button
+              type="button"
+              className="btn btn-outline btn-sm"
+              disabled={ordersLoading}
+              onClick={() => void refreshOrders()}
+            >
+              <RefreshCw size={14} /> {ordersLoading ? 'Refreshing...' : 'Refresh'}
+            </button>
+          )}
+        </div>
 
         <div className="chips-row" style={{ marginBottom: 18 }}>
           {(

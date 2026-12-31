@@ -6,5 +6,13 @@ export default defineConfig({
   server: {
     port: 5173,
     open: true,
+    proxy: {
+      '/api/v1': {
+        target: 'https://iqqabackend-production.up.railway.app',
+        changeOrigin: true,
+        secure: true,
+        cookieDomainRewrite: '',
+      },
+    },
   },
 });

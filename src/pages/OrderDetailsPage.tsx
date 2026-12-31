@@ -1,15 +1,39 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, MapPin, RotateCcw } from 'lucide-react';
+import {
+  ArrowLeft,
+  KeyRound,
+  MapPin,
+  RefreshCw,
+  RotateCcw,
+} from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import {
+  ApiError,
+  iqqaApi,
+  mapBackendOrder,
+  paiseToRupees,
+} from '../services/api';
+import { loadRazorpayScript } from '../utils/razorpay';
 import { formatCurrency, formatFullAddress, formatOrderDate } from '../utils/formatters';
 import { statusBadgeMeta } from './OrdersPage';
 
 export const OrderDetailsPage: React.FC = () => {
   const { orderId } = useParams();
   const navigate = useNavigate();
-  const { orders, cancelOrder, reorder } = useApp();
+  const {
+    user,
+    orders,
+    cancelOrder,
+    reorder,
+    generateDeliveryCode,
+    upsertBackendOrder,
+    showToast,
+  } = useApp();
   const order = orders.find((o) => o.id === orderId);
+
+  const [otpLoading, setOtpLoading] = useState(false);
+  const [payLoading, setPayLoading] = useState(false);
 
   if (!order) {
     return (
@@ -25,12 +49,108 @@ export const OrderDetailsPage: React.FC = () => {
   }
 
   const badge = statusBadgeMeta(order.status);
-  const canCancel = order.status === 'placed' || order.status === 'preparing';
+  const canCancel =
+    !order.isBackendOrder && (order.status === 'placed' || order.status === 'preparing');
+  const isRazorpayOrder = order.paymentMethod.toLowerCase().includes('razorpay');
+  const canGenerateOtp = Boolean(order.isBackendOrder && order.status === 'outForDelivery');
+
+  const handleGenerateOtp = async () => {
+    setOtpLoading(true);
+    try {
+      await generateDeliveryCode(order.id);
+    } finally {
+      setOtpLoading(false);
+    }
+  };
+
+  const handleCheckPayment = async () => {
+    if (!order.isBackendOrder) return;
+    setPayLoading(true);
+    try {
+      const res = await iqqaApi.getOrderPayment(order.id);
+      const updated = mapBackendOrder(res.data.order, {
+        canRetry: res.data.canRetry,
+        expiresAt: res.data.expiresAt,
+      });
+      upsertBackendOrder(updated);
+      showToast(`Payment status: ${updated.paymentStatus}`);
+    } catch (err) {
+      showToast(err instanceof ApiError ? err.message : 'Unable to check payment status.');
+    } finally {
+      setPayLoading(false);
+    }
+  };
+
+  const handleRetryPayment = async () => {
+    if (!order.isBackendOrder) return;
+    setPayLoading(true);
+    try {
+      const res = await iqqaApi.retryOrderPayment(order.id);
+      const checkout = res.data.checkout;
+      if (!checkout) {
+        const updated = mapBackendOrder(res.data.order, {
+          canRetry: res.data.canRetry,
+          expiresAt: res.data.expiresAt,
+        });
+        upsertBackendOrder(updated);
+        showToast('Payment retry is no longer available for this order.');
+        return;
+      }
+
+      const loaded = await loadRazorpayScript();
+      if (!loaded || !window.Razorpay) {
+        showToast('Could not load Razorpay Checkout.');
+        return;
+      }
+
+      const rzp = new window.Razorpay({
+        key: checkout.keyId,
+        order_id: checkout.orderId,
+        amount: checkout.amountPaise,
+        currency: checkout.currency,
+        name: 'IQQA Smart Market',
+        description: `Retry payment for Order #${order.orderNumber}`,
+        image: '/assets/images/iqqa_logo_2.png',
+        prefill: {
+          name: order.deliveryAddress.fullName || user.name,
+          email: user.email || undefined,
+          contact: (order.deliveryAddress.phone || user.phone || '').replace(/\s+/g, '') || undefined,
+        },
+        theme: { color: '#0a0a0a' },
+        handler: async (resp) => {
+          try {
+            const verifyRes = await iqqaApi.verifyOrderPayment(order.id, {
+              razorpayOrderId: resp.razorpay_order_id || checkout.orderId,
+              razorpayPaymentId: resp.razorpay_payment_id,
+              signature: resp.razorpay_signature || '',
+            });
+            const verified = mapBackendOrder(verifyRes.data.order, {
+              canRetry: verifyRes.data.canRetry,
+              expiresAt: verifyRes.data.expiresAt,
+            });
+            verified.paymentId = resp.razorpay_payment_id;
+            upsertBackendOrder(verified);
+            showToast('Payment verified!');
+          } catch (err) {
+            showToast(err instanceof ApiError ? err.message : 'Verification pending.');
+          }
+        },
+        modal: {
+          ondismiss: () => showToast('Payment dismissed'),
+        },
+      });
+      rzp.open();
+    } catch (err) {
+      showToast(err instanceof ApiError ? err.message : 'Retry failed.');
+    } finally {
+      setPayLoading(false);
+    }
+  };
 
   return (
     <div className="page-muted" style={{ paddingTop: 20, paddingBottom: 40 }}>
       <div className="container">
-        <div className="page-back-row" style={{ justifyContent: 'space-between' }}>
+        <div className="page-back-row" style={{ justifyContent: 'space-between', flexWrap: 'wrap' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <button type="button" className="icon-circle-btn" onClick={() => navigate(-1)}>
               <ArrowLeft size={18} />
@@ -46,7 +166,8 @@ export const OrderDetailsPage: React.FC = () => {
         </div>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-          {order.deliveryCode && canCancel && (
+          {/* Delivery OTP Card */}
+          {(order.deliveryCode && (order.status === 'placed' || order.status === 'preparing' || order.status === 'outForDelivery')) && (
             <div
               className="card card-padded"
               style={{
@@ -55,18 +176,38 @@ export const OrderDetailsPage: React.FC = () => {
                 display: 'flex',
                 justifyContent: 'space-between',
                 alignItems: 'center',
+                flexWrap: 'wrap',
+                gap: 10,
               }}
             >
               <div>
                 <div style={{ fontSize: 12.5, color: 'var(--secondary-text)' }}>
                   Share this PIN with your delivery partner
                 </div>
-                <div style={{ fontSize: 16, fontWeight: 800, color: 'var(--blinkit-green)' }}>
+                <div style={{ fontSize: 18, fontWeight: 800, color: '#0a0a0a', letterSpacing: 1 }}>
                   Delivery Code: {order.deliveryCode}
                 </div>
+                {order.deliveryCodeExpiresAt && (
+                  <div style={{ fontSize: 11.5, color: 'var(--secondary-text)' }}>
+                    Expires {formatOrderDate(order.deliveryCodeExpiresAt)}
+                  </div>
+                )}
               </div>
-              <span className="status-pill status-green">ETA 10 mins</span>
+              <span className="status-pill status-green">OTP Active</span>
             </div>
+          )}
+
+          {canGenerateOtp && (
+            <button
+              type="button"
+              className="btn btn-primary"
+              style={{ alignSelf: 'flex-start' }}
+              disabled={otpLoading}
+              onClick={() => void handleGenerateOtp()}
+            >
+              <KeyRound size={16} />{' '}
+              {otpLoading ? 'Generating OTP...' : order.deliveryCode ? 'Regenerate Delivery OTP' : 'Generate Delivery OTP'}
+            </button>
           )}
 
           {/* Items */}
@@ -119,6 +260,31 @@ export const OrderDetailsPage: React.FC = () => {
             </div>
           </div>
 
+          {/* Refunds (backend orders) */}
+          {order.refunds && order.refunds.length > 0 && (
+            <div className="card card-padded">
+              <h3 style={{ margin: '0 0 10px', fontSize: 15, fontWeight: 800 }}>
+                Refunds
+              </h3>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                {order.refunds.map((ref) => (
+                  <div
+                    key={ref.id}
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      fontSize: 13,
+                    }}
+                  >
+                    <span>{formatCurrency(paiseToRupees(ref.amountPaise))}</span>
+                    <span className="status-pill status-gray">{ref.status}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
           {/* Bill */}
           <div className="card card-padded">
             <h3 style={{ margin: '0 0 10px', fontSize: 15, fontWeight: 800 }}>
@@ -159,9 +325,35 @@ export const OrderDetailsPage: React.FC = () => {
                 </div>
               )}
             </div>
+
+            {order.isBackendOrder && isRazorpayOrder && (
+              <div style={{ display: 'flex', gap: 8, marginTop: 12, flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className="btn btn-outline btn-sm"
+                  disabled={payLoading}
+                  onClick={() => void handleCheckPayment()}
+                >
+                  <RefreshCw size={13} /> Check Payment Status
+                </button>
+                {order.paymentStatus !== 'PAID' &&
+                  order.paymentStatus !== 'REFUNDED' &&
+                  order.paymentStatus !== 'EXPIRED' &&
+                  order.canRetryPayment === true && (
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    disabled={payLoading}
+                    onClick={() => void handleRetryPayment()}
+                  >
+                    Retry Razorpay Payment
+                  </button>
+                )}
+              </div>
+            )}
           </div>
 
-          <div style={{ display: 'flex', gap: 10 }}>
+          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
             <button
               type="button"
               className="btn btn-primary"

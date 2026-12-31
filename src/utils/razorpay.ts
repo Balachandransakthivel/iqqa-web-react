@@ -8,6 +8,7 @@ export interface RazorpayCheckoutOptions {
   key: string;
   amount: number; // in paise
   currency: 'INR';
+  order_id?: string;
   name: string;
   description: string;
   image?: string;

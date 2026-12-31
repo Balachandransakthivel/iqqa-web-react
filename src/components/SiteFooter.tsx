@@ -1,8 +1,9 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { CATEGORIES } from '../data/catalog';
+import { useApp } from '../context/AppContext';
 
 export const SiteFooter: React.FC = () => {
+  const { categories } = useApp();
   return (
     <footer className="site-footer">
       <div className="container">
@@ -23,9 +24,9 @@ export const SiteFooter: React.FC = () => {
               />
               <div>
                 <div style={{ fontSize: 22, fontWeight: 800, color: '#0a0a0a', letterSpacing: -0.6 }}>
-                  IQ<span style={{ color: '#52525b' }}>QA</span>
+                  IQ<span style={{ color: '#0a0a0a' }}>QA</span>
                 </div>
-                <div style={{ fontSize: 11.5, color: 'var(--secondary-text)' }}>
+                <div style={{ fontSize: 11.5, color: '#0a0a0a', fontWeight: 600 }}>
                   Shopping Made Smarter
                 </div>
               </div>
@@ -45,7 +46,7 @@ export const SiteFooter: React.FC = () => {
 
           <div>
             <h4 className="footer-heading">Categories</h4>
-            {CATEGORIES.slice(0, 5).map((cat) => (
+            {categories.slice(0, 5).map((cat) => (
               <Link
                 key={cat.id}
                 to={`/categories/${cat.id}`}
