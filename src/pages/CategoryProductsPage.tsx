@@ -9,7 +9,7 @@ import { getDiscountPercentage } from '../utils/formatters';
 export const CategoryProductsPage: React.FC = () => {
   const { categoryId } = useParams();
   const navigate = useNavigate();
-  const { categories, products } = useApp();
+  const { isBackendAuth, catalogRequiresAuth, openAuthModal, categories, products } = useApp();
 
   const category = categories.find((c) => c.id === categoryId) ?? categories[0];
   const [selectedSubId, setSelectedSubId] = useState<string>('all');
@@ -18,7 +18,7 @@ export const CategoryProductsPage: React.FC = () => {
 
   useEffect(() => {
     setSelectedSubId('all');
-  }, [category.id]);
+  }, [category?.id]);
 
   const filteredProducts = useMemo(() => {
     if (!category) return [];
@@ -56,7 +56,21 @@ export const CategoryProductsPage: React.FC = () => {
     return (
       <div className="container" style={{ paddingTop: 40 }}>
         <div className="empty-state card">
-          <h2>No categories available</h2>
+          <h2 style={{ margin: 0 }}>
+            {!isBackendAuth && catalogRequiresAuth
+              ? 'Login to view live categories'
+              : 'No categories available'}
+          </h2>
+          {!isBackendAuth && catalogRequiresAuth && (
+            <button
+              type="button"
+              className="btn btn-primary"
+              style={{ marginTop: 8 }}
+              onClick={() => openAuthModal('login')}
+            >
+              Login / Register
+            </button>
+          )}
         </div>
       </div>
     );

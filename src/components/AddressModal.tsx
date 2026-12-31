@@ -1,4 +1,5 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { Briefcase, Check, Home, MapPin, Plus, X } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { DEFAULT_COORDS } from '../services/api';
@@ -6,13 +7,17 @@ import { formatFullAddress } from '../utils/formatters';
 import { DeliveryLocationMap, reverseGeocode } from './DeliveryLocationMap';
 
 export const AddressModal: React.FC = () => {
+  const navigate = useNavigate();
   const {
     addressModalOpen,
+    addressModalStartAdding,
     setAddressModalOpen,
     addresses,
     selectedAddress,
     selectAddress,
     addAddress,
+    consumeCheckoutRedirect,
+    cart,
   } = useApp();
 
   const [adding, setAdding] = useState(false);
@@ -24,6 +29,7 @@ export const AddressModal: React.FC = () => {
   const [locality, setLocality] = useState('');
   const [city, setCity] = useState('');
   const [pincode, setPincode] = useState('');
+  const [formError, setFormError] = useState<string | null>(null);
 
   // Stored internally for backend delivery validation (never displayed as raw numbers)
   const [dropLat, setDropLat] = useState<number>(selectedAddress?.latitude ?? DEFAULT_COORDS.latitude);
@@ -32,6 +38,42 @@ export const AddressModal: React.FC = () => {
   const [locating, setLocating] = useState(false);
   const [geoError, setGeoError] = useState<string | null>(null);
   const geocodeTimerRef = useRef<number | null>(null);
+
+  const scheduleGeocode = useCallback((lat: number, lng: number) => {
+    if (geocodeTimerRef.current) window.clearTimeout(geocodeTimerRef.current);
+    setDetectedArea('Finding your location...');
+    geocodeTimerRef.current = window.setTimeout(async () => {
+      const result = await reverseGeocode(lat, lng);
+      if (!result) {
+        setDetectedArea('Delivery pin selected');
+        return;
+      }
+      setDetectedArea(result.displayLabel);
+      if (result.street) setStreet(result.street);
+      if (result.locality) setLocality(result.locality);
+      if (result.city) setCity(result.city);
+      if (result.pincode) setPincode(result.pincode);
+    }, 350);
+  }, []);
+
+  // Open straight into the interactive map picker when requested (e.g., right after login)
+  useEffect(() => {
+    if (!addressModalOpen) return;
+    if (addressModalStartAdding) {
+      setAdding(true);
+    }
+  }, [addressModalOpen, addressModalStartAdding]);
+
+  // Sync pin coordinates and fetch human-readable area whenever the map picker opens
+  useEffect(() => {
+    if (!addressModalOpen || !adding) return;
+    const initLat = selectedAddress?.latitude ?? DEFAULT_COORDS.latitude;
+    const initLng = selectedAddress?.longitude ?? DEFAULT_COORDS.longitude;
+    setDropLat(initLat);
+    setDropLng(initLng);
+    setFormError(null);
+    scheduleGeocode(initLat, initLng);
+  }, [addressModalOpen, adding, selectedAddress?.latitude, selectedAddress?.longitude, scheduleGeocode]);
 
   useEffect(() => {
     return () => {
@@ -44,24 +86,16 @@ export const AddressModal: React.FC = () => {
   const close = () => {
     setAdding(false);
     setGeoError(null);
+    setFormError(null);
     setAddressModalOpen(false);
   };
 
-  const scheduleGeocode = (lat: number, lng: number) => {
-    if (geocodeTimerRef.current) window.clearTimeout(geocodeTimerRef.current);
-    setDetectedArea('Finding address...');
-    geocodeTimerRef.current = window.setTimeout(async () => {
-      const result = await reverseGeocode(lat, lng);
-      if (!result) {
-        setDetectedArea('Delivery pin selected');
-        return;
-      }
-      setDetectedArea(result.displayLabel);
-      if (result.street) setStreet(result.street);
-      if (result.locality) setLocality(result.locality);
-      if (result.city) setCity(result.city);
-      if (result.pincode) setPincode(result.pincode);
-    }, 450);
+  const finishWithOptionalCheckout = () => {
+    const shouldGoCheckout = consumeCheckoutRedirect() && cart.length > 0;
+    close();
+    if (shouldGoCheckout) {
+      navigate('/checkout');
+    }
   };
 
   const handleUseLocation = () => {
@@ -90,16 +124,34 @@ export const AddressModal: React.FC = () => {
 
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!houseLine.trim() || !city.trim() || !pincode.trim()) return;
+    setFormError(null);
+
+    const cleanHouse = houseLine.trim();
+    const cleanCity = city.trim();
+    const cleanPin = pincode.replace(/\D/g, '').slice(0, 6);
+
+    if (!cleanHouse) {
+      setFormError('Please enter your House / Flat / Floor number.');
+      return;
+    }
+    if (!cleanCity) {
+      setFormError('Please enter your city.');
+      return;
+    }
+    if (cleanPin.length !== 6 || cleanPin[0] === '0') {
+      setFormError('Please enter a valid 6-digit pincode.');
+      return;
+    }
+
     addAddress({
       label,
       fullName: fullName.trim() || 'IQQA Shopper',
       phone: phone.trim() || '9876543210',
-      houseLine: houseLine.trim(),
+      houseLine: cleanHouse,
       street: street.trim(),
       locality: locality.trim(),
-      city: city.trim(),
-      pincode: pincode.trim(),
+      city: cleanCity,
+      pincode: cleanPin,
       latitude: dropLat,
       longitude: dropLng,
       isDefault: addresses.length === 0,
@@ -109,28 +161,37 @@ export const AddressModal: React.FC = () => {
     setLocality('');
     setCity('');
     setPincode('');
-    close();
+    finishWithOptionalCheckout();
   };
 
   return (
     <div className="modal-backdrop" onClick={close}>
       <div
-        className="modal-sheet"
-        style={{ maxWidth: adding ? 540 : 500 }}
+        className={`modal-sheet ${adding ? 'modal-sheet-map' : ''}`}
         onClick={(e) => e.stopPropagation()}
+        role="dialog"
+        aria-modal="true"
+        aria-label={adding ? 'Confirm Delivery Location' : 'Select Delivery Location'}
       >
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            marginBottom: 14,
-          }}
-        >
-          <h3 style={{ margin: 0, fontSize: 18, fontWeight: 800 }}>
-            {adding ? 'Confirm Delivery Location' : 'Select Delivery Location'}
-          </h3>
-          <button type="button" className="icon-circle-btn" onClick={close}>
+        <div className="modal-handle" aria-hidden="true" />
+
+        <div className="modal-sheet-header">
+          <div>
+            <h3 style={{ margin: 0, fontSize: 18, fontWeight: 800 }}>
+              {adding ? 'Confirm Delivery Location' : 'Select Delivery Location'}
+            </h3>
+            {adding && cart.length > 0 && (
+              <div style={{ fontSize: 12, color: 'var(--secondary-text)', marginTop: 2 }}>
+                {cart.reduce((s, i) => s + i.quantity, 0)} item(s) saved in your cart
+              </div>
+            )}
+          </div>
+          <button
+            type="button"
+            className="icon-circle-btn"
+            onClick={close}
+            aria-label="Close location modal"
+          >
             <X size={18} />
           </button>
         </div>
@@ -145,7 +206,7 @@ export const AddressModal: React.FC = () => {
                   type="button"
                   onClick={() => {
                     selectAddress(addr.id);
-                    close();
+                    finishWithOptionalCheckout();
                   }}
                   style={{
                     display: 'flex',
@@ -203,10 +264,10 @@ export const AddressModal: React.FC = () => {
             </button>
           </div>
         ) : (
-          <form onSubmit={handleSave} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <form onSubmit={handleSave} className="modal-map-form">
             <DeliveryLocationMap
               interactive
-              height={230}
+              height={220}
               lat={dropLat}
               lng={dropLng}
               label={detectedArea}
@@ -224,7 +285,7 @@ export const AddressModal: React.FC = () => {
               <div style={{ fontSize: 12, color: 'var(--accent-red)' }}>{geoError}</div>
             )}
 
-            <div className="chips-row">
+            <div className="chips-row scroll-mobile">
               {['Home', 'Work', 'Other'].map((tag) => (
                 <button
                   key={tag}
@@ -246,6 +307,8 @@ export const AddressModal: React.FC = () => {
               />
               <input
                 className="form-input"
+                type="tel"
+                inputMode="tel"
                 placeholder="Phone number"
                 value={phone}
                 onChange={(e) => setPhone(e.target.value)}
@@ -281,23 +344,27 @@ export const AddressModal: React.FC = () => {
               />
               <input
                 className="form-input"
+                inputMode="numeric"
+                maxLength={6}
                 placeholder="Pincode *"
                 value={pincode}
-                onChange={(e) => setPincode(e.target.value)}
+                onChange={(e) => setPincode(e.target.value.replace(/\D/g, '').slice(0, 6))}
                 required
               />
             </div>
 
-            <div style={{ display: 'flex', gap: 10, marginTop: 4 }}>
+            {formError && <div className="form-error">{formError}</div>}
+
+            <div className="modal-sticky-actions">
               <button
                 type="button"
                 className="btn btn-outline"
                 style={{ flex: 1 }}
                 onClick={() => setAdding(false)}
               >
-                Back
+                Saved
               </button>
-              <button type="submit" className="btn btn-primary" style={{ flex: 1 }}>
+              <button type="submit" className="btn btn-primary" style={{ flex: 1.5 }}>
                 Save &amp; Continue
               </button>
             </div>

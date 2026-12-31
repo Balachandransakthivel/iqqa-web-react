@@ -6,21 +6,12 @@ import React, {
   useMemo,
   useState,
 } from 'react';
-import {
-  CATEGORIES as DEMO_CATEGORIES,
-  CATEGORY_SECTIONS as DEMO_CATEGORY_SECTIONS,
-  COUPONS,
-  DEFAULT_ADDRESSES,
-  DEFAULT_ORDERS,
-  FREE_DELIVERY_CONFIG,
-  PRODUCTS as DEMO_PRODUCTS,
-} from '../data/catalog';
+import { DEFAULT_ADDRESSES, FREE_DELIVERY_CONFIG } from '../data/catalog';
 import {
   Address,
   CartItem,
   CategoryModel,
   CategorySectionModel,
-  Coupon,
   OrderModel,
   Product,
   ProductVariant,
@@ -41,11 +32,10 @@ const STORAGE_KEYS = {
   cart: 'iqqa_web_cart',
   addresses: 'iqqa_web_addresses',
   selectedAddress: 'iqqa_web_selected_address',
-  orders: 'iqqa_web_orders',
   favorites: 'iqqa_web_favorites',
   recentSearches: 'iqqa_web_recent_searches',
   user: 'iqqa_web_user',
-  coupon: 'iqqa_web_coupon',
+  checkoutIntent: 'iqqa_continue_to_checkout',
 };
 
 function readJson<T>(key: string, fallback: T): T {
@@ -57,6 +47,31 @@ function readJson<T>(key: string, fallback: T): T {
   }
 }
 
+function writeJson(key: string, value: unknown): void {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // Ignore storage quota or private-mode restriction errors
+  }
+}
+
+function readSessionFlag(key: string): boolean {
+  try {
+    return sessionStorage.getItem(key) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function writeSessionFlag(key: string, enabled: boolean): void {
+  try {
+    if (enabled) sessionStorage.setItem(key, '1');
+    else sessionStorage.removeItem(key);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
 interface RegisterInput {
   name: string;
   email?: string;
@@ -64,19 +79,12 @@ interface RegisterInput {
   password: string;
 }
 
-interface PlaceOrderInput {
-  address: Address;
-  paymentMethod: string;
-  paymentStatus: OrderModel['paymentStatus'];
-  paymentId?: string;
-}
-
 interface AppContextValue {
   // Backend / Auth state
   isBackendAuth: boolean;
   authReady: boolean;
-  catalogSource: 'live' | 'demo';
   catalogLoading: boolean;
+  catalogRequiresAuth: boolean;
   catalogServiceable: boolean | null;
   categories: CategoryModel[];
   categorySections: CategorySectionModel[];
@@ -87,7 +95,6 @@ interface AppContextValue {
   // User
   user: UserProfile;
   updateUser: (updates: Partial<UserProfile>) => Promise<{ ok: boolean; message: string }>;
-  loginDemo: (identifier: string, name?: string) => void;
   loginWithPassword: (
     identifier: string,
     password: string,
@@ -95,14 +102,12 @@ interface AppContextValue {
   registerAccount: (input: RegisterInput) => Promise<{ ok: boolean; message: string }>;
   logoutDemo: () => Promise<void>;
 
-  // Cart
+  // Cart (persisted in browser localStorage, live UUID items only)
   cart: CartItem[];
   totalItemCount: number;
   subtotal: number;
   mrpTotal: number;
   productDiscount: number;
-  appliedCoupon: Coupon | null;
-  couponDiscount: number;
   deliveryFee: number;
   finalTotal: number;
   freeDeliveryRemaining: number;
@@ -113,8 +118,6 @@ interface AppContextValue {
   removeItem: (productId: string, variantId: string) => void;
   clearCart: () => void;
   getProductQuantity: (productId: string, variantId?: string) => number;
-  applyCoupon: (code: string) => { ok: boolean; message: string };
-  removeCoupon: () => void;
 
   // Addresses
   addresses: Address[];
@@ -124,12 +127,10 @@ interface AppContextValue {
   updateAddress: (addr: Address) => void;
   deleteAddress: (id: string) => void;
 
-  // Orders
+  // Orders (live backend only)
   orders: OrderModel[];
   ordersLoading: boolean;
-  placeOrder: (input: PlaceOrderInput) => OrderModel;
   upsertBackendOrder: (order: OrderModel) => void;
-  cancelOrder: (orderId: string) => void;
   reorder: (order: OrderModel) => void;
   generateDeliveryCode: (
     orderId: string,
@@ -146,11 +147,14 @@ interface AppContextValue {
   toastMessage: string | null;
   showToast: (message: string) => void;
   addressModalOpen: boolean;
+  addressModalStartAdding: boolean;
   setAddressModalOpen: (open: boolean) => void;
+  openAddressModal: (startAdding?: boolean) => void;
   authModalOpen: boolean;
   authModalTab: 'login' | 'register';
-  openAuthModal: (tab?: 'login' | 'register') => void;
+  openAuthModal: (tab?: 'login' | 'register', opts?: { continueToCheckout?: boolean }) => void;
   closeAuthModal: () => void;
+  consumeCheckoutRedirect: () => boolean;
 }
 
 const DEFAULT_USER: UserProfile = {
@@ -168,55 +172,65 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [isBackendAuth, setIsBackendAuth] = useState(false);
   const [authReady, setAuthReady] = useState(false);
 
-  const [catalogSource, setCatalogSource] = useState<'live' | 'demo'>('demo');
   const [catalogLoading, setCatalogLoading] = useState(false);
+  const [catalogRequiresAuth, setCatalogRequiresAuth] = useState(false);
   const [catalogServiceable, setCatalogServiceable] = useState<boolean | null>(null);
-  const [categories, setCategories] = useState<CategoryModel[]>(DEMO_CATEGORIES);
-  const [categorySections, setCategorySections] =
-    useState<CategorySectionModel[]>(DEMO_CATEGORY_SECTIONS);
-  const [products, setProducts] = useState<Product[]>(DEMO_PRODUCTS);
+  const [categories, setCategories] = useState<CategoryModel[]>([]);
+  const [categorySections, setCategorySections] = useState<CategorySectionModel[]>([]);
+  const [products, setProducts] = useState<Product[]>([]);
 
-  const [cart, setCart] = useState<CartItem[]>(() => readJson(STORAGE_KEYS.cart, []));
+  // Purge any old non-UUID demo/preview items from localStorage so live checkout never breaks
+  const [cart, setCart] = useState<CartItem[]>(() => {
+    const saved = readJson<CartItem[]>(STORAGE_KEYS.cart, []);
+    return saved.filter(
+      (i) => isUuid(i.productId) && isUuid(i.storeId) && isUuid(i.variantId),
+    );
+  });
   const [addresses, setAddresses] = useState<Address[]>(() =>
     readJson(STORAGE_KEYS.addresses, DEFAULT_ADDRESSES),
   );
   const [selectedAddressId, setSelectedAddressId] = useState<string>(() =>
     readJson(STORAGE_KEYS.selectedAddress, DEFAULT_ADDRESSES[0].id),
   );
-  const [demoOrders, setDemoOrders] = useState<OrderModel[]>(() =>
-    readJson(STORAGE_KEYS.orders, DEFAULT_ORDERS),
-  );
-  const [backendOrders, setBackendOrders] = useState<OrderModel[]>([]);
+  const [orders, setOrders] = useState<OrderModel[]>([]);
   const [ordersLoading, setOrdersLoading] = useState(false);
 
-  const [favorites, setFavorites] = useState<string[]>(() =>
-    readJson(STORAGE_KEYS.favorites, []),
-  );
+  const [favorites, setFavorites] = useState<string[]>(() => {
+    const saved = readJson<string[]>(STORAGE_KEYS.favorites, []);
+    return saved.filter((id) => isUuid(id));
+  });
   const [recentSearches, setRecentSearches] = useState<string[]>(() =>
     readJson(STORAGE_KEYS.recentSearches, []),
   );
-  const [couponCode, setCouponCode] = useState<string | null>(() =>
-    readJson(STORAGE_KEYS.coupon, null),
-  );
   const [toastMessage, setToastMessage] = useState<string | null>(null);
-  const [addressModalOpen, setAddressModalOpen] = useState(false);
+  const [addressModalOpen, setAddressModalOpenState] = useState(false);
+  const [addressModalStartAdding, setAddressModalStartAdding] = useState(false);
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [authModalTab, setAuthModalTab] = useState<'login' | 'register'>('login');
+  const [continueToCheckoutAfterAuth, setContinueToCheckoutAfterAuth] = useState<boolean>(() =>
+    readSessionFlag(STORAGE_KEYS.checkoutIntent),
+  );
 
-  useEffect(() => localStorage.setItem(STORAGE_KEYS.user, JSON.stringify(user)), [user]);
-  useEffect(() => localStorage.setItem(STORAGE_KEYS.cart, JSON.stringify(cart)), [cart]);
-  useEffect(() => localStorage.setItem(STORAGE_KEYS.addresses, JSON.stringify(addresses)), [addresses]);
+  const setAddressModalOpen = useCallback((open: boolean) => {
+    setAddressModalOpenState(open);
+    if (!open) setAddressModalStartAdding(false);
+  }, []);
+
+  const openAddressModal = useCallback((startAdding = false) => {
+    setAddressModalStartAdding(startAdding);
+    setAddressModalOpenState(true);
+  }, []);
+
+  useEffect(() => writeJson(STORAGE_KEYS.user, user), [user]);
+  useEffect(() => writeJson(STORAGE_KEYS.cart, cart), [cart]);
+  useEffect(() => writeJson(STORAGE_KEYS.addresses, addresses), [addresses]);
+  useEffect(() => writeJson(STORAGE_KEYS.selectedAddress, selectedAddressId), [selectedAddressId]);
+  useEffect(() => writeJson(STORAGE_KEYS.favorites, favorites), [favorites]);
+  useEffect(() => writeJson(STORAGE_KEYS.recentSearches, recentSearches), [recentSearches]);
   useEffect(
-    () => localStorage.setItem(STORAGE_KEYS.selectedAddress, JSON.stringify(selectedAddressId)),
-    [selectedAddressId],
+    () => writeSessionFlag(STORAGE_KEYS.checkoutIntent, continueToCheckoutAfterAuth),
+    [continueToCheckoutAfterAuth],
   );
-  useEffect(() => localStorage.setItem(STORAGE_KEYS.orders, JSON.stringify(demoOrders)), [demoOrders]);
-  useEffect(() => localStorage.setItem(STORAGE_KEYS.favorites, JSON.stringify(favorites)), [favorites]);
-  useEffect(
-    () => localStorage.setItem(STORAGE_KEYS.recentSearches, JSON.stringify(recentSearches)),
-    [recentSearches],
-  );
-  useEffect(() => localStorage.setItem(STORAGE_KEYS.coupon, JSON.stringify(couponCode)), [couponCode]);
 
   const showToast = useCallback((message: string) => {
     setToastMessage(message);
@@ -244,38 +258,39 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
   }, [selectedAddress?.latitude, selectedAddress?.longitude]);
 
-  const orders = useMemo(() => {
-    return isBackendAuth ? backendOrders : demoOrders;
-  }, [isBackendAuth, backendOrders, demoOrders]);
-
   const loadLiveCatalog = useCallback(
-    async (coords?: { latitude: number; longitude: number }) => {
+    async (coords?: { latitude: number; longitude: number }, useAuth = isBackendAuth) => {
       const loc = coords ?? activeCoords;
       setCatalogLoading(true);
       try {
         const [taxRes, firstPage] = await Promise.all([
-          iqqaApi.getTaxonomy(),
-          iqqaApi.discover({
-            latitude: loc.latitude,
-            longitude: loc.longitude,
-            page: 1,
-            stock: 'all',
-          }),
+          iqqaApi.getTaxonomy(useAuth),
+          iqqaApi.discover(
+            {
+              latitude: loc.latitude,
+              longitude: loc.longitude,
+              page: 1,
+              stock: 'all',
+            },
+            useAuth,
+          ),
         ]);
         const mappedTax = mapTaxonomy(taxRes.data);
         const listings = [...firstPage.data];
 
-        // Fetch up to 2 more pages so Home shelves have a rich live catalog
-        const totalPages = Math.min(3, Math.ceil(firstPage.meta.total / firstPage.meta.pageSize));
+        const totalPages = Math.min(4, Math.ceil(firstPage.meta.total / firstPage.meta.pageSize));
         if (totalPages > 1) {
           const extra = await Promise.all(
             Array.from({ length: totalPages - 1 }, (_, i) =>
-              iqqaApi.discover({
-                latitude: loc.latitude,
-                longitude: loc.longitude,
-                page: i + 2,
-                stock: 'all',
-              }),
+              iqqaApi.discover(
+                {
+                  latitude: loc.latitude,
+                  longitude: loc.longitude,
+                  page: i + 2,
+                  stock: 'all',
+                },
+                useAuth,
+              ),
             ),
           );
           for (const pageRes of extra) {
@@ -283,26 +298,29 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           }
         }
 
-        const mappedProducts = listings.map(mapListingToProduct);
-        setCategorySections(mappedTax.sections.length > 0 ? mappedTax.sections : DEMO_CATEGORY_SECTIONS);
-        setCategories(mappedTax.categories.length > 0 ? mappedTax.categories : DEMO_CATEGORIES);
-        setProducts(mappedProducts);
+        setCategorySections(mappedTax.sections);
+        setCategories(mappedTax.categories);
+        setProducts(listings.map(mapListingToProduct));
         setCatalogServiceable(firstPage.meta.serviceable);
-        setCatalogSource('live');
+        setCatalogRequiresAuth(false);
       } catch (err) {
         if (err instanceof ApiError && err.status === 401) {
-          setIsBackendAuth(false);
-          setAccessToken(null);
-          setCatalogSource('demo');
-          setCategories(DEMO_CATEGORIES);
-          setCategorySections(DEMO_CATEGORY_SECTIONS);
-          setProducts(DEMO_PRODUCTS);
+          setCatalogRequiresAuth(true);
+          if (useAuth) {
+            setIsBackendAuth(false);
+            setAccessToken(null);
+            setUser(DEFAULT_USER);
+            setOrders([]);
+          }
+          setCategories([]);
+          setCategorySections([]);
+          setProducts([]);
         }
       } finally {
         setCatalogLoading(false);
       }
     },
-    [activeCoords],
+    [activeCoords, isBackendAuth],
   );
 
   const refreshOrders = useCallback(async () => {
@@ -310,7 +328,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setOrdersLoading(true);
     try {
       const res = await iqqaApi.getOrders();
-      setBackendOrders(res.data.map((o) => mapBackendOrder(o)));
+      setOrders(res.data.map((o) => mapBackendOrder(o)));
     } catch (err) {
       if (err instanceof ApiError && err.status !== 401) {
         showToast(err.message);
@@ -322,13 +340,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const bootstrapBackendData = useCallback(
     async (coords?: { latitude: number; longitude: number }) => {
-      await loadLiveCatalog(coords);
+      await loadLiveCatalog(coords, true);
       setOrdersLoading(true);
       try {
         const res = await iqqaApi.getOrders();
-        setBackendOrders(res.data.map((o) => mapBackendOrder(o)));
+        setOrders(res.data.map((o) => mapBackendOrder(o)));
       } catch {
-        // Keep existing orders list on transient errors
+        // Keep existing orders on transient error
       } finally {
         setOrdersLoading(false);
       }
@@ -336,7 +354,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [loadLiveCatalog],
   );
 
-  // Restore web session via HttpOnly refresh cookie on initial load
+  // Restore web session via HttpOnly refresh cookie on initial load.
+  // If signed out, still attempt public catalog read so products appear if backend allows it.
   useEffect(() => {
     let cancelled = false;
     (async () => {
@@ -346,6 +365,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           if (!cancelled) {
             setIsBackendAuth(false);
             setUser(DEFAULT_USER);
+            await loadLiveCatalog(activeCoords, false);
             setAuthReady(true);
           }
           return;
@@ -367,6 +387,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           setAccessToken(null);
           setIsBackendAuth(false);
           setUser(DEFAULT_USER);
+          await loadLiveCatalog(activeCoords, false);
         }
       } finally {
         if (!cancelled) setAuthReady(true);
@@ -379,12 +400,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Re-fetch live catalog whenever delivery coordinates change while signed in
+  // Re-fetch live catalog whenever delivery coordinates change
   useEffect(() => {
-    if (!isBackendAuth) return;
-    void loadLiveCatalog(activeCoords);
+    if (!authReady) return;
+    if (!isBackendAuth && catalogRequiresAuth) return;
+    void loadLiveCatalog(activeCoords, isBackendAuth);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeCoords.latitude, activeCoords.longitude, isBackendAuth]);
+  }, [activeCoords.latitude, activeCoords.longitude, isBackendAuth, authReady]);
 
   const totalItemCount = useMemo(
     () => cart.reduce((sum, item) => sum + item.quantity, 0),
@@ -403,24 +425,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const productDiscount = Math.max(0, mrpTotal - subtotal);
 
-  const appliedCoupon = useMemo(() => {
-    // Coupons are not supported on the live backend API
-    if (isBackendAuth) return null;
-    if (!couponCode) return null;
-    const found = COUPONS.find((c) => c.code === couponCode);
-    if (!found || subtotal < found.minOrder) return null;
-    return found;
-  }, [couponCode, subtotal, isBackendAuth]);
-
-  const couponDiscount = useMemo(() => {
-    if (!appliedCoupon) return 0;
-    if (appliedCoupon.discountType === 'flat') {
-      return Math.min(appliedCoupon.discountValue, subtotal);
-    }
-    const pct = Math.round((subtotal * appliedCoupon.discountValue) / 100);
-    return appliedCoupon.maxDiscount ? Math.min(pct, appliedCoupon.maxDiscount) : pct;
-  }, [appliedCoupon, subtotal]);
-
   const freeDeliveryUnlocked =
     FREE_DELIVERY_CONFIG.enabled && subtotal >= FREE_DELIVERY_CONFIG.minOrderAmount;
 
@@ -429,13 +433,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     FREE_DELIVERY_CONFIG.minOrderAmount - subtotal,
   );
 
-  const deliveryFee =
-    cart.length === 0 ? 0 : freeDeliveryUnlocked ? 0 : FREE_DELIVERY_CONFIG.deliveryFee;
+  const deliveryFee = 0;
 
-  const finalTotal = Math.max(0, subtotal - couponDiscount + deliveryFee);
+  // Delivery charge is fetched from the backend only on Checkout (/checkout/quote),
+  // so Cart, Header, and floating bar always show the exact product subtotal.
+  const finalTotal = subtotal;
 
   const addToCart = (product: Product, variant?: ProductVariant) => {
+    if (!isUuid(product.id) || !isUuid(product.storeId)) return;
     const v = variant ?? product.variants[0];
+    if (!isUuid(v.id)) return;
     if (!product.inStock || !v.inStock) {
       showToast('This item is currently out of stock');
       return;
@@ -515,40 +522,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     );
   };
 
-  const clearCart = () => {
-    setCart([]);
-    setCouponCode(null);
-  };
+  const clearCart = () => setCart([]);
 
   const getProductQuantity = (productId: string, variantId?: string) => {
     return cart
       .filter((i) => i.productId === productId && (!variantId || i.variantId === variantId))
       .reduce((sum, i) => sum + i.quantity, 0);
-  };
-
-  const applyCoupon = (code: string) => {
-    if (isBackendAuth) {
-      return {
-        ok: false,
-        message: 'Coupons are not yet enabled on the live IQQA backend.',
-      };
-    }
-    const clean = code.trim().toUpperCase();
-    const coupon = COUPONS.find((c) => c.code === clean);
-    if (!coupon) {
-      return { ok: false, message: 'Invalid coupon code. Try WELCOME20, FRESH50 or IQQA10.' };
-    }
-    if (subtotal < coupon.minOrder) {
-      return { ok: false, message: `Add ₹${coupon.minOrder - subtotal} more to apply ${coupon.code}.` };
-    }
-    setCouponCode(coupon.code);
-    showToast(`Coupon ${coupon.code} applied!`);
-    return { ok: true, message: `${coupon.code} applied successfully!` };
-  };
-
-  const removeCoupon = () => {
-    setCouponCode(null);
-    showToast('Coupon removed');
   };
 
   const selectAddress = (id: string) => {
@@ -591,50 +570,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     showToast('Address removed');
   };
 
-  const placeOrder = ({
-    address,
-    paymentMethod,
-    paymentStatus,
-    paymentId,
-  }: PlaceOrderInput): OrderModel => {
-    const orderNumber = `IQ${Math.floor(1000 + Math.random() * 9000)}`;
-    const deliveryCode = `${Math.floor(1000 + Math.random() * 9000)}`;
-    const order: OrderModel = {
-      id: `ord-${Date.now()}`,
-      orderNumber,
-      createdAt: new Date().toISOString(),
-      items: cart.map((item) => ({
-        productId: item.productId,
-        storeId: item.storeId,
-        variantId: item.variantId,
-        variantLabel: item.variantLabel,
-        name: item.name,
-        image: item.image,
-        price: item.price,
-        mrp: item.mrp,
-        quantity: item.quantity,
-      })),
-      subtotal,
-      productDiscount,
-      couponDiscount,
-      deliveryCharge: deliveryFee,
-      finalTotal,
-      paymentMethod,
-      paymentStatus,
-      paymentId,
-      couponCode: appliedCoupon?.code,
-      deliveryAddress: address,
-      status: 'placed',
-      deliveryCode,
-      isBackendOrder: false,
-    };
-    setDemoOrders((prev) => [order, ...prev]);
-    clearCart();
-    return order;
-  };
-
   const upsertBackendOrder = (order: OrderModel) => {
-    setBackendOrders((prev) => {
+    setOrders((prev) => {
       const idx = prev.findIndex((o) => o.id === order.id);
       if (idx >= 0) {
         const next = [...prev];
@@ -643,18 +580,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
       return [order, ...prev];
     });
-  };
-
-  const cancelOrder = (orderId: string) => {
-    const target = orders.find((o) => o.id === orderId);
-    if (target?.isBackendOrder) {
-      showToast('Order cancellation is not available through the customer API.');
-      return;
-    }
-    setDemoOrders((prev) =>
-      prev.map((o) => (o.id === orderId ? { ...o, status: 'cancelled' } : o)),
-    );
-    showToast('Order cancelled');
   };
 
   const reorder = (order: OrderModel) => {
@@ -707,7 +632,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const generateDeliveryCode = async (orderId: string) => {
     try {
       const res = await iqqaApi.generateDeliveryCode(orderId);
-      setBackendOrders((prev) =>
+      setOrders((prev) =>
         prev.map((o) =>
           o.id === orderId
             ? {
@@ -751,9 +676,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const updateUser = async (updates: Partial<UserProfile>) => {
     if (!isBackendAuth) {
-      setUser((prev) => ({ ...prev, ...updates }));
-      showToast('Profile updated');
-      return { ok: true, message: 'Profile updated.' };
+      return { ok: false, message: 'Please login first.' };
     }
     try {
       const res = await iqqaApi.updateMe({
@@ -778,32 +701,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
-  const loginDemo = (identifier: string, name?: string) => {
-    const isEmail = identifier.includes('@');
-    setUser({
-      id: `usr-${Date.now()}`,
-      name: name?.trim() || (isEmail ? identifier.split('@')[0] : 'IQQA Member'),
-      email: isEmail ? identifier.trim() : user.email,
-      phone: isEmail ? user.phone : identifier.trim(),
-      isGuest: false,
-    });
-    showToast('Signed in successfully');
-  };
-
-  const pruneCartForMode = (mode: 'live' | 'demo') => {
-    setCart((prev) => {
-      const next = prev.filter((item) =>
-        mode === 'live'
-          ? isUuid(item.productId) && isUuid(item.storeId) && isUuid(item.variantId)
-          : !isUuid(item.productId),
-      );
-      return next;
-    });
-    setFavorites((prev) =>
-      prev.filter((id) => (mode === 'live' ? isUuid(id) : !isUuid(id))),
-    );
-  };
-
   const loginWithPassword = async (identifier: string, password: string) => {
     if (!identifier.trim() || !password) {
       return { ok: false, message: 'Please enter your email/phone and password.' };
@@ -811,7 +708,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     try {
       const session = await iqqaApi.login(identifier, password);
       const u = session.user;
-      const hadDemoCart = cart.some((item) => !isUuid(item.productId));
+      const savedCount = cart.reduce((sum, item) => sum + item.quantity, 0);
       setUser({
         id: u.id,
         name: u.name,
@@ -820,14 +717,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         isGuest: false,
       });
       setIsBackendAuth(true);
-      pruneCartForMode('live');
-      setCouponCode(null);
-      await bootstrapBackendData();
+      setAuthModalOpen(false);
+      openAddressModal(true);
       showToast(
-        hadDemoCart
-          ? `Welcome back, ${u.name.split(' ')[0]}! Preview items removed from cart.`
-          : `Welcome back, ${u.name.split(' ')[0]}!`,
+        savedCount > 0
+          ? `Welcome back, ${u.name.split(' ')[0]}! ${savedCount} cart item(s) saved — mark your delivery location.`
+          : `Welcome back, ${u.name.split(' ')[0]}! Please mark your delivery location.`,
       );
+      void bootstrapBackendData();
       return { ok: true, message: 'Signed in successfully.' };
     } catch (err) {
       const msg =
@@ -879,10 +776,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         isGuest: false,
       });
       setIsBackendAuth(true);
-      pruneCartForMode('live');
-      setCouponCode(null);
-      await bootstrapBackendData();
-      showToast(`Account created! Welcome, ${u.name.split(' ')[0]}.`);
+      setAuthModalOpen(false);
+      openAddressModal(true);
+      showToast(`Account created! Please mark your delivery location.`);
+      void bootstrapBackendData();
       return { ok: true, message: 'Account created successfully.' };
     } catch (err) {
       const msg =
@@ -903,32 +800,40 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
     setAccessToken(null);
     setIsBackendAuth(false);
-    setBackendOrders([]);
-    pruneCartForMode('demo');
-    setCouponCode(null);
-    setCatalogSource('demo');
+    setOrders([]);
+    setContinueToCheckoutAfterAuth(false);
     setCatalogServiceable(null);
-    setCategorySections(DEMO_CATEGORY_SECTIONS);
-    setCategories(DEMO_CATEGORIES);
-    setProducts(DEMO_PRODUCTS);
     setUser(DEFAULT_USER);
+    void loadLiveCatalog(activeCoords, false);
     showToast('Signed out');
   };
 
-  const openAuthModal = (tab: 'login' | 'register' = 'login') => {
+  const openAuthModal = (
+    tab: 'login' | 'register' = 'login',
+    opts?: { continueToCheckout?: boolean },
+  ) => {
+    if (opts?.continueToCheckout) {
+      setContinueToCheckoutAfterAuth(true);
+    }
     setAuthModalTab(tab);
     setAuthModalOpen(true);
   };
 
   const closeAuthModal = () => setAuthModalOpen(false);
 
+  const consumeCheckoutRedirect = useCallback(() => {
+    if (!continueToCheckoutAfterAuth) return false;
+    setContinueToCheckoutAfterAuth(false);
+    return true;
+  }, [continueToCheckoutAfterAuth]);
+
   return (
     <AppContext.Provider
       value={{
         isBackendAuth,
         authReady,
-        catalogSource,
         catalogLoading,
+        catalogRequiresAuth,
         catalogServiceable,
         categories,
         categorySections,
@@ -937,7 +842,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         refreshOrders,
         user,
         updateUser,
-        loginDemo,
         loginWithPassword,
         registerAccount,
         logoutDemo,
@@ -946,8 +850,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         subtotal,
         mrpTotal,
         productDiscount,
-        appliedCoupon,
-        couponDiscount,
         deliveryFee,
         finalTotal,
         freeDeliveryRemaining,
@@ -958,8 +860,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         removeItem,
         clearCart,
         getProductQuantity,
-        applyCoupon,
-        removeCoupon,
         addresses,
         selectedAddress,
         selectAddress,
@@ -968,9 +868,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         deleteAddress,
         orders,
         ordersLoading,
-        placeOrder,
         upsertBackendOrder,
-        cancelOrder,
         reorder,
         generateDeliveryCode,
         favorites,
@@ -981,11 +879,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         toastMessage,
         showToast,
         addressModalOpen,
+        addressModalStartAdding,
         setAddressModalOpen,
+        openAddressModal,
         authModalOpen,
         authModalTab,
         openAuthModal,
         closeAuthModal,
+        consumeCheckoutRedirect,
       }}
     >
       {children}

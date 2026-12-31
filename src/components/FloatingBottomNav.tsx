@@ -9,7 +9,6 @@ import {
   Tag,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
-import { FREE_DELIVERY_CONFIG } from '../data/catalog';
 import { formatCurrency } from '../utils/formatters';
 
 interface FloatingBottomNavProps {
@@ -20,13 +19,7 @@ export const FloatingBottomNav: React.FC<FloatingBottomNavProps> = ({
   onOpenCartDrawer,
 }) => {
   const location = useLocation();
-  const {
-    totalItemCount,
-    subtotal,
-    finalTotal,
-    freeDeliveryRemaining,
-    freeDeliveryUnlocked,
-  } = useApp();
+  const { totalItemCount, subtotal } = useApp();
 
   const isActive = (path: string) =>
     path === '/' ? location.pathname === '/' : location.pathname.startsWith(path);
@@ -36,11 +29,6 @@ export const FloatingBottomNav: React.FC<FloatingBottomNavProps> = ({
     !location.pathname.startsWith('/cart') &&
     !location.pathname.startsWith('/checkout') &&
     !location.pathname.startsWith('/orders');
-
-  const progress = Math.min(
-    100,
-    (subtotal / FREE_DELIVERY_CONFIG.minOrderAmount) * 100,
-  );
 
   return (
     <div className="floating-bottom-area">
@@ -55,26 +43,15 @@ export const FloatingBottomNav: React.FC<FloatingBottomNavProps> = ({
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
             <div>
               <div style={{ fontSize: 13.5, fontWeight: 800 }}>
-                {totalItemCount} {totalItemCount === 1 ? 'item' : 'items'} • {formatCurrency(finalTotal)}
+                {totalItemCount} {totalItemCount === 1 ? 'item' : 'items'} • {formatCurrency(subtotal)}
               </div>
-              <div style={{ fontSize: 11, opacity: 0.92 }}>
-                {freeDeliveryUnlocked
-                  ? 'Free delivery unlocked!'
-                  : `Add ${formatCurrency(freeDeliveryRemaining)} more for free delivery`}
+              <div style={{ fontSize: 11, opacity: 0.88 }}>
+                Delivery charge shown at checkout
               </div>
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 2, fontSize: 13, fontWeight: 800 }}>
               View Cart <ChevronRight size={17} />
             </div>
-          </div>
-          <div className="progress-track" style={{ background: 'rgba(255,255,255,0.24)' }}>
-            <div
-              className="progress-fill"
-              style={{
-                width: `${freeDeliveryUnlocked ? 100 : progress}%`,
-                background: '#ffffff',
-              }}
-            />
           </div>
         </div>
       )}

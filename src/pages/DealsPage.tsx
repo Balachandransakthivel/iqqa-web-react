@@ -9,7 +9,7 @@ import { getDiscountPercentage } from '../utils/formatters';
 
 export const DealsPage: React.FC = () => {
   const navigate = useNavigate();
-  const { products } = useApp();
+  const { isBackendAuth, catalogRequiresAuth, openAuthModal, products } = useApp();
   const [minDiscount, setMinDiscount] = useState<number>(0);
 
   const dealProducts = useMemo(() => {
@@ -74,7 +74,14 @@ export const DealsPage: React.FC = () => {
         ))}
       </div>
 
-      {dealProducts.length === 0 ? (
+      {!isBackendAuth && catalogRequiresAuth ? (
+        <div className="empty-state card" style={{ marginTop: 22 }}>
+          <h3 style={{ margin: 0 }}>Login to view live deals</h3>
+          <button type="button" className="btn btn-primary" onClick={() => openAuthModal('login')}>
+            Login / Register
+          </button>
+        </div>
+      ) : dealProducts.length === 0 ? (
         <div className="empty-state card">
           <h3 style={{ margin: 0 }}>No deals match this discount filter</h3>
           <button

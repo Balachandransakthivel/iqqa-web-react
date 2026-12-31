@@ -30,7 +30,7 @@ export function statusBadgeMeta(status: OrderStatus): { label: string; cls: stri
 
 export const OrdersPage: React.FC = () => {
   const navigate = useNavigate();
-  const { orders, ordersLoading, isBackendAuth, refreshOrders } = useApp();
+  const { orders, ordersLoading, isBackendAuth, openAuthModal, refreshOrders } = useApp();
   const [filter, setFilter] = useState<Filter>('all');
 
   const visibleOrders = orders.filter((o) => {
@@ -76,7 +76,25 @@ export const OrdersPage: React.FC = () => {
           ))}
         </div>
 
-        {visibleOrders.length === 0 ? (
+        {!isBackendAuth ? (
+          <div className="empty-state card">
+            <div className="empty-state-icon">
+              <ReceiptText size={28} />
+            </div>
+            <h3 style={{ margin: 0 }}>Login to view your orders</h3>
+            <p style={{ margin: 0, fontSize: 13, color: 'var(--secondary-text)' }}>
+              Sign in to track live deliveries, generate OTPs, and view order history.
+            </p>
+            <button
+              type="button"
+              className="btn btn-primary"
+              style={{ marginTop: 8 }}
+              onClick={() => openAuthModal('login')}
+            >
+              Login / Register
+            </button>
+          </div>
+        ) : visibleOrders.length === 0 ? (
           <div className="empty-state card">
             <div className="empty-state-icon">
               <ReceiptText size={28} />

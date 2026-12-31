@@ -26,7 +26,6 @@ export const OrderDetailsPage: React.FC = () => {
   const {
     user,
     orders,
-    cancelOrder,
     reorder,
     generateDeliveryCode,
     upsertBackendOrder,
@@ -51,8 +50,6 @@ export const OrderDetailsPage: React.FC = () => {
   }
 
   const badge = statusBadgeMeta(order.status);
-  const canCancel =
-    !order.isBackendOrder && (order.status === 'placed' || order.status === 'preparing');
   const isRazorpayOrder = order.paymentMethod.toLowerCase().includes('razorpay');
   const canGenerateOtp = Boolean(order.isBackendOrder && order.status === 'outForDelivery');
 
@@ -374,15 +371,6 @@ export const OrderDetailsPage: React.FC = () => {
             >
               <RotateCcw size={16} /> Reorder Items
             </button>
-            {canCancel && (
-              <button
-                type="button"
-                className="btn btn-danger"
-                onClick={() => cancelOrder(order.id)}
-              >
-                Cancel Order
-              </button>
-            )}
           </div>
         </div>
       </div>

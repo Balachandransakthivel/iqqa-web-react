@@ -136,7 +136,8 @@ export const DeliveryLocationMap: React.FC<DeliveryLocationMapProps> = ({
 
     mapRef.current = map;
 
-    const timer = window.setTimeout(() => map.invalidateSize(), 180);
+    const timer1 = window.setTimeout(() => map.invalidateSize(), 150);
+    const timer2 = window.setTimeout(() => map.invalidateSize(), 420);
     const observer =
       typeof ResizeObserver !== 'undefined'
         ? new ResizeObserver(() => map.invalidateSize())
@@ -144,7 +145,8 @@ export const DeliveryLocationMap: React.FC<DeliveryLocationMapProps> = ({
     observer?.observe(el);
 
     return () => {
-      window.clearTimeout(timer);
+      window.clearTimeout(timer1);
+      window.clearTimeout(timer2);
       observer?.disconnect();
       map.remove();
       mapRef.current = null;

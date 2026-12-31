@@ -67,9 +67,11 @@ export const ProfilePage: React.FC = () => {
             type="button"
             className="btn btn-outline btn-sm"
             style={{ background: '#fff', color: '#111', borderColor: '#fff' }}
-            onClick={() => setEditing((v) => !v)}
+            onClick={() =>
+              user.isGuest ? openAuthModal('login') : setEditing((v) => !v)
+            }
           >
-            {editing ? 'Cancel' : 'Edit Profile'}
+            {user.isGuest ? 'Login' : editing ? 'Cancel' : 'Edit Profile'}
           </button>
         </div>
 
@@ -102,9 +104,11 @@ export const ProfilePage: React.FC = () => {
           {[
             {
               icon: User,
-              title: 'Edit Profile',
-              sub: 'Update name, phone & email',
-              onClick: () => setEditing(true),
+              title: user.isGuest ? 'Login / Register' : 'Edit Profile',
+              sub: user.isGuest
+                ? 'Sign in to manage your account & orders'
+                : 'Update name, phone & email',
+              onClick: () => (user.isGuest ? openAuthModal('login') : setEditing(true)),
             },
             {
               icon: MapPin,
@@ -221,7 +225,7 @@ export const ProfilePage: React.FC = () => {
             marginTop: 24,
           }}
         >
-          IQQA • Shopping Made Smarter (Standalone React Web v1.0)
+          IQQA • Shopping Made Smarter
         </p>
       </div>
     </div>

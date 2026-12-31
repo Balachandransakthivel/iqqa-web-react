@@ -1,15 +1,7 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { useNavigate } from 'react-router-dom';
-import {
-  ArrowLeft,
-  ChevronRight,
-  ShoppingBag,
-  Tag,
-  Trash2,
-  Truck,
-} from 'lucide-react';
+import { ArrowLeft, ChevronRight, ShoppingBag, Trash2, Truck } from 'lucide-react';
 import { useApp } from '../context/AppContext';
-import { COUPONS, FREE_DELIVERY_CONFIG } from '../data/catalog';
 import { formatCurrency, formatShortAddress } from '../utils/formatters';
 import { QuantitySelector } from '../components/QuantitySelector';
 
@@ -17,59 +9,43 @@ export const CartPage: React.FC = () => {
   const navigate = useNavigate();
   const {
     isBackendAuth,
+    user,
     cart,
     totalItemCount,
     subtotal,
     productDiscount,
-    appliedCoupon,
-    couponDiscount,
-    deliveryFee,
-    finalTotal,
-    freeDeliveryRemaining,
-    freeDeliveryUnlocked,
     incrementItem,
     decrementItem,
     removeItem,
     clearCart,
-    applyCoupon,
-    removeCoupon,
     selectedAddress,
-    setAddressModalOpen,
+    openAddressModal,
+    openAuthModal,
   } = useApp();
 
-  const [couponInput, setCouponInput] = useState('');
-  const [couponMsg, setCouponMsg] = useState<{ ok: boolean; text: string } | null>(null);
-
-  const progress = Math.min(
-    100,
-    (subtotal / FREE_DELIVERY_CONFIG.minOrderAmount) * 100,
-  );
-
-  const handleApply = (code: string) => {
-    const res = applyCoupon(code);
-    setCouponMsg({ ok: res.ok, text: res.message });
-    if (res.ok) setCouponInput('');
-  };
+  const needsLogin = !isBackendAuth || Boolean(user.isGuest);
 
   if (cart.length === 0) {
     return (
-      <div className="page-muted" style={{ paddingTop: 32 }}>
+      <div className="page-muted" style={{ paddingTop: 28, paddingBottom: 40 }}>
         <div className="container">
-          <div className="empty-state card" style={{ paddingBlock: 72 }}>
+          <div className="empty-state card" style={{ paddingBlock: 60 }}>
             <div className="empty-state-icon">
               <ShoppingBag size={30} />
             </div>
             <h2 style={{ margin: 0, fontSize: 20 }}>Your cart is empty</h2>
             <p style={{ margin: 0, color: 'var(--secondary-text)', fontSize: 14 }}>
-              Browse fresh groceries and add items to your cart.
+              {needsLogin
+                ? 'Login to browse live store products and add them to your cart.'
+                : 'Browse fresh groceries and add items to your cart.'}
             </p>
             <button
               type="button"
               className="btn btn-primary"
               style={{ marginTop: 10 }}
-              onClick={() => navigate('/')}
+              onClick={() => (needsLogin ? openAuthModal('login') : navigate('/'))}
             >
-              Start Shopping
+              {needsLogin ? 'Login / Register' : 'Start Shopping'}
             </button>
           </div>
         </div>
@@ -78,10 +54,10 @@ export const CartPage: React.FC = () => {
   }
 
   return (
-    <div className="page-muted" style={{ paddingTop: 20, paddingBottom: 40 }}>
+    <div className="page-muted" style={{ paddingTop: 18, paddingBottom: 40 }}>
       <div className="container">
-        <div className="page-back-row" style={{ justifyContent: 'space-between' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+        <div className="page-back-row" style={{ justifyContent: 'space-between', flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
             <button
               type="button"
               className="icon-circle-btn"
@@ -101,73 +77,46 @@ export const CartPage: React.FC = () => {
         </div>
 
         <div className="two-col-layout">
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-            {isBackendAuth ? (
-              <div className="free-delivery-card">
-                <div className="free-delivery-text">
-                  <Truck size={16} />
-                  Delivery fee &amp; stock will be validated at checkout for your PIN code
-                </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 14, minWidth: 0 }}>
+            <div className="free-delivery-card">
+              <div className="free-delivery-text">
+                <Truck size={16} />
+                Delivery fee &amp; stock will be validated at checkout for your PIN code
               </div>
-            ) : (
-              <div className="free-delivery-card">
-                <div className={`free-delivery-text ${freeDeliveryUnlocked ? 'unlocked' : ''}`}>
-                  <Truck size={16} />
-                  {freeDeliveryUnlocked
-                    ? "You've unlocked FREE delivery!"
-                    : `Add ${formatCurrency(freeDeliveryRemaining)} more to unlock free delivery`}
-                </div>
-                <div className="progress-track">
-                  <div
-                    className={`progress-fill ${freeDeliveryUnlocked ? 'unlocked' : ''}`}
-                    style={{ width: `${freeDeliveryUnlocked ? 100 : progress}%` }}
-                  />
-                </div>
-              </div>
-            )}
+            </div>
 
             <div className="card">
               {cart.map((item, idx) => (
                 <div
                   key={`${item.productId}-${item.variantId}`}
-                  style={{
-                    padding: 16,
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 14,
-                    borderTop: idx > 0 ? '1px solid var(--divider)' : 'none',
-                  }}
+                  className="cart-item-row"
+                  style={{ borderTop: idx > 0 ? '1px solid var(--divider)' : 'none' }}
                 >
                   <img
                     src={item.image}
                     alt={item.name}
                     className="thumb-studio"
-                    style={{
-                      width: 68,
-                      height: 68,
-                      borderRadius: 10,
-                      cursor: 'pointer',
-                    }}
+                    style={{ width: 62, height: 62, borderRadius: 10, cursor: 'pointer' }}
                     onClick={() => navigate(`/product/${item.productId}`)}
                   />
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div
-                      style={{ fontSize: 14.5, fontWeight: 700, cursor: 'pointer' }}
+                      style={{ fontSize: 14, fontWeight: 700, cursor: 'pointer', wordBreak: 'break-word' }}
                       onClick={() => navigate(`/product/${item.productId}`)}
                     >
                       {item.name}
                     </div>
-                    <div style={{ fontSize: 12.5, color: 'var(--secondary-text)', marginTop: 2 }}>
+                    <div style={{ fontSize: 12, color: 'var(--secondary-text)', marginTop: 2 }}>
                       {item.variantLabel} • {item.storeName}
                     </div>
                     <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, marginTop: 4 }}>
-                      <strong style={{ fontSize: 14.5 }}>
+                      <strong style={{ fontSize: 14 }}>
                         {formatCurrency(item.price * item.quantity)}
                       </strong>
                       {item.mrp > item.price && (
                         <span
                           style={{
-                            fontSize: 12,
+                            fontSize: 11.5,
                             color: 'var(--muted-text)',
                             textDecoration: 'line-through',
                           }}
@@ -177,7 +126,7 @@ export const CartPage: React.FC = () => {
                       )}
                     </div>
                   </div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <div className="cart-item-actions">
                     <QuantitySelector
                       quantity={item.quantity}
                       onIncrement={() => incrementItem(item.productId, item.variantId)}
@@ -199,27 +148,26 @@ export const CartPage: React.FC = () => {
             </div>
           </div>
 
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-            {/* Delivery Address */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 14, minWidth: 0 }}>
             <div className="card card-padded">
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
                 <div style={{ fontSize: 14, fontWeight: 800 }}>Delivery Address</div>
                 <button
                   type="button"
                   style={{
                     background: 'none',
                     border: 'none',
-                    color: 'var(--blinkit-green)',
+                    color: '#0a0a0a',
                     fontWeight: 700,
                     cursor: 'pointer',
                     fontSize: 13,
                   }}
-                  onClick={() => setAddressModalOpen(true)}
+                  onClick={() => openAddressModal(true)}
                 >
                   Change
                 </button>
               </div>
-              <div style={{ fontSize: 13, color: 'var(--secondary-text)', marginTop: 6 }}>
+              <div style={{ fontSize: 13, color: 'var(--secondary-text)', marginTop: 6, wordBreak: 'break-word' }}>
                 {selectedAddress ? (
                   <>
                     <strong style={{ color: 'var(--primary-text)' }}>
@@ -233,121 +181,6 @@ export const CartPage: React.FC = () => {
               </div>
             </div>
 
-            {/* Coupon Card (local demo mode only — backend has no coupon route) */}
-            {!isBackendAuth && (
-            <div className="card card-padded">
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 6,
-                  fontSize: 14,
-                  fontWeight: 800,
-                  marginBottom: 10,
-                }}
-              >
-                <Tag size={16} color="var(--blinkit-green)" /> Coupons & Offers
-              </div>
-
-              {appliedCoupon ? (
-                <div
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    padding: '10px 12px',
-                    borderRadius: 10,
-                    background: 'var(--secondary-bg)',
-                    border: '1px solid #d4d4d8',
-                    fontSize: 13,
-                  }}
-                >
-                  <div>
-                    <strong style={{ color: 'var(--blinkit-green)' }}>
-                      {appliedCoupon.code}
-                    </strong>{' '}
-                    applied (−{formatCurrency(couponDiscount)})
-                  </div>
-                  <button
-                    type="button"
-                    onClick={removeCoupon}
-                    style={{
-                      background: 'none',
-                      border: 'none',
-                      color: 'var(--accent-red)',
-                      fontWeight: 700,
-                      cursor: 'pointer',
-                    }}
-                  >
-                    Remove
-                  </button>
-                </div>
-              ) : (
-                <>
-                  <div style={{ display: 'flex', gap: 8 }}>
-                    <input
-                      className="form-input"
-                      placeholder="Enter coupon code"
-                      value={couponInput}
-                      onChange={(e) => setCouponInput(e.target.value)}
-                    />
-                    <button
-                      type="button"
-                      className="btn btn-primary"
-                      onClick={() => handleApply(couponInput)}
-                    >
-                      Apply
-                    </button>
-                  </div>
-                  {couponMsg && (
-                    <div
-                      style={{
-                        fontSize: 12,
-                        marginTop: 6,
-                        color: couponMsg.ok ? 'var(--blinkit-green)' : 'var(--accent-red)',
-                      }}
-                    >
-                      {couponMsg.text}
-                    </div>
-                  )}
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 10 }}>
-                    {COUPONS.map((c) => (
-                      <div
-                        key={c.code}
-                        style={{
-                          display: 'flex',
-                          justifyContent: 'space-between',
-                          alignItems: 'center',
-                          padding: '8px 10px',
-                          borderRadius: 8,
-                          background: 'var(--surface-muted)',
-                          border: '1px dashed var(--card-border)',
-                          fontSize: 12,
-                        }}
-                      >
-                        <div>
-                          <strong>{c.code}</strong> — {c.title}
-                          <div style={{ fontSize: 11, color: 'var(--secondary-text)' }}>
-                            {c.description}
-                          </div>
-                        </div>
-                        <button
-                          type="button"
-                          className="btn btn-outline btn-sm"
-                          style={{ minHeight: 28, padding: '0 10px', fontSize: 11.5 }}
-                          onClick={() => handleApply(c.code)}
-                        >
-                          Apply
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                </>
-              )}
-            </div>
-            )}
-
-            {/* Bill Summary */}
             <div className="card card-padded">
               <div style={{ fontSize: 15, fontWeight: 800, marginBottom: 12 }}>
                 Bill Details
@@ -358,27 +191,21 @@ export const CartPage: React.FC = () => {
                   <span>{formatCurrency(subtotal)}</span>
                 </div>
                 {productDiscount > 0 && (
-                  <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--blinkit-green)' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', color: '#0a0a0a' }}>
                     <span>Product discount</span>
                     <span>− {formatCurrency(productDiscount)}</span>
                   </div>
                 )}
-                {couponDiscount > 0 && (
-                  <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--blinkit-green)' }}>
-                    <span>Coupon ({appliedCoupon?.code})</span>
-                    <span>− {formatCurrency(couponDiscount)}</span>
-                  </div>
-                )}
                 <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                   <span style={{ color: 'var(--secondary-text)' }}>Delivery fee</span>
-                  <span style={{ color: deliveryFee === 0 ? 'var(--blinkit-green)' : undefined, fontWeight: deliveryFee === 0 ? 700 : 400 }}>
-                    {deliveryFee === 0 ? 'FREE' : formatCurrency(deliveryFee)}
+                  <span style={{ color: 'var(--secondary-text)', fontSize: 12.5 }}>
+                    Calculated at checkout
                   </span>
                 </div>
                 <hr className="divider" style={{ marginBlock: 6 }} />
                 <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 17, fontWeight: 800 }}>
-                  <span>To Pay</span>
-                  <span>{formatCurrency(finalTotal)}</span>
+                  <span>Subtotal</span>
+                  <span>{formatCurrency(subtotal)}</span>
                 </div>
               </div>
 
@@ -386,14 +213,20 @@ export const CartPage: React.FC = () => {
                 type="button"
                 className="blinkit-checkout-bar"
                 style={{ marginTop: 16 }}
-                onClick={() => navigate('/checkout')}
+                onClick={() => {
+                  if (needsLogin) {
+                    openAuthModal('login', { continueToCheckout: true });
+                  } else {
+                    navigate('/checkout');
+                  }
+                }}
               >
                 <div style={{ textAlign: 'left' }}>
-                  <div style={{ fontSize: 15, fontWeight: 800 }}>{formatCurrency(finalTotal)}</div>
-                  <div style={{ fontSize: 10.5, opacity: 0.9 }}>TOTAL</div>
+                  <div style={{ fontSize: 15, fontWeight: 800 }}>{formatCurrency(subtotal)}</div>
+                  <div style={{ fontSize: 10, opacity: 0.88 }}>+ DELIVERY AT CHECKOUT</div>
                 </div>
                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 15, fontWeight: 700 }}>
-                  Checkout <ChevronRight size={18} />
+                  {needsLogin ? 'Login to Checkout' : 'Checkout'} <ChevronRight size={18} />
                 </span>
               </button>
             </div>

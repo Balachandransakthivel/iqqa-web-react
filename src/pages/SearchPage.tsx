@@ -10,6 +10,9 @@ import { getDiscountPercentage } from '../utils/formatters';
 export const SearchPage: React.FC = () => {
   const navigate = useNavigate();
   const {
+    isBackendAuth,
+    catalogRequiresAuth,
+    openAuthModal,
     categories,
     products,
     recentSearches,
@@ -103,7 +106,17 @@ export const SearchPage: React.FC = () => {
         </div>
       </form>
 
-      {!query.trim() ? (
+      {!isBackendAuth && catalogRequiresAuth ? (
+        <div className="empty-state card">
+          <h3 style={{ margin: 0 }}>Login to search live products</h3>
+          <p style={{ margin: 0, fontSize: 13, color: 'var(--secondary-text)' }}>
+            Sign in to search items, prices, and stock available at your location.
+          </p>
+          <button type="button" className="btn btn-primary" onClick={() => openAuthModal('login')}>
+            Login / Register
+          </button>
+        </div>
+      ) : !query.trim() ? (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>
           {recentSearches.length > 0 && (
             <section>

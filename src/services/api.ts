@@ -519,19 +519,24 @@ export const iqqaApi = {
     });
   },
 
-  // Catalog
-  getTaxonomy: () =>
-    apiRequest<BackendTaxonomyResponse>('/catalog/taxonomy', { auth: true }),
+  // Catalog (sends bearer token when signed in; allows public browsing if backend permits)
+  getTaxonomy: (auth = true) =>
+    apiRequest<BackendTaxonomyResponse>('/catalog/taxonomy', {
+      auth,
+      retryOn401: auth,
+    }),
 
-  discover: (params: DiscoverParams) =>
+  discover: (params: DiscoverParams, auth = true) =>
     apiRequest<BackendDiscoverResponse>('/catalog/discover', {
-      auth: true,
+      auth,
+      retryOn401: auth,
       query: { ...params },
     }),
 
-  discoverById: (productId: string, params: DiscoverParams) =>
+  discoverById: (productId: string, params: DiscoverParams, auth = true) =>
     apiRequest<{ data: BackendListing }>(`/catalog/discover/${productId}`, {
-      auth: true,
+      auth,
+      retryOn401: auth,
       query: { ...params },
     }),
 

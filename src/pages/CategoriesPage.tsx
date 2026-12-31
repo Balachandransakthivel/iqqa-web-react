@@ -5,7 +5,23 @@ import { useApp } from '../context/AppContext';
 
 export const CategoriesPage: React.FC = () => {
   const navigate = useNavigate();
-  const { categories, categorySections } = useApp();
+  const { isBackendAuth, catalogRequiresAuth, openAuthModal, categories, categorySections } = useApp();
+
+  if (!isBackendAuth && catalogRequiresAuth) {
+    return (
+      <div className="container" style={{ paddingTop: 28 }}>
+        <div className="empty-state card">
+          <h2 style={{ margin: 0 }}>Login to browse categories</h2>
+          <p style={{ margin: 0, fontSize: 13.5, color: 'var(--secondary-text)' }}>
+            Categories load live from the IQQA store catalog after login.
+          </p>
+          <button type="button" className="btn btn-primary" onClick={() => openAuthModal('login')}>
+            Login / Register
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="container" style={{ paddingTop: 22 }}>

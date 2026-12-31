@@ -5,16 +5,15 @@ import {
   ArrowLeft,
   Banknote,
   Check,
+  Lock,
   MapPin,
   RefreshCw,
   ShieldCheck,
   Smartphone,
-  UserCheck,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { formatCurrency, formatFullAddress } from '../utils/formatters';
-import { getRazorpayKey, loadRazorpayScript } from '../utils/razorpay';
-import { RazorpayDemoModal } from '../components/RazorpayDemoModal';
+import { loadRazorpayScript } from '../utils/razorpay';
 import { DeliveryLocationMap } from '../components/DeliveryLocationMap';
 import {
   ApiError,
@@ -38,33 +37,21 @@ export const CheckoutPage: React.FC = () => {
     cart,
     subtotal,
     productDiscount,
-    couponDiscount,
     deliveryFee,
     finalTotal,
     selectedAddress,
     setAddressModalOpen,
     openAuthModal,
-    placeOrder,
     upsertBackendOrder,
     clearCart,
     showToast,
   } = useApp();
 
-  const isLiveCart = useMemo(
-    () =>
-      isBackendAuth &&
-      cart.length > 0 &&
-      cart.every(
-        (i) => isUuid(i.productId) && isUuid(i.storeId) && isUuid(i.variantId),
-      ),
-    [isBackendAuth, cart],
-  );
+  const needsLogin = !isBackendAuth || Boolean(user.isGuest);
 
   const [paymentId, setPaymentId] = useState<'razorpay' | 'cod'>('razorpay');
   const [placing, setPlacing] = useState(false);
-  const [rzpDemoOpen, setRzpDemoOpen] = useState(false);
 
-  // Live backend checkout state
   const [codEnabled, setCodEnabled] = useState(true);
   const [onlineEnabled, setOnlineEnabled] = useState(true);
   const [quoteLoading, setQuoteLoading] = useState(false);
@@ -74,7 +61,6 @@ export const CheckoutPage: React.FC = () => {
   const [recoveryInfo, setRecoveryInfo] = useState<string | null>(null);
 
   const requestIdRef = useRef<string>(generateUuid());
-  const razorpayEnvKey = getRazorpayKey();
 
   const addressSnapshot = useMemo(
     () => (selectedAddress ? buildAddressSnapshot(selectedAddress) : null),
@@ -92,9 +78,8 @@ export const CheckoutPage: React.FC = () => {
     [cart],
   );
 
-  // Load live checkout settings + validate cart + fetch authoritative quote
   const loadLiveQuote = useCallback(async () => {
-    if (!isLiveCart || !addressSnapshot) {
+    if (needsLogin || cart.length === 0 || !addressSnapshot) {
       setLiveQuote(null);
       setQuoteError(null);
       setValidationBlocked([]);
@@ -114,7 +99,6 @@ export const CheckoutPage: React.FC = () => {
         setPaymentId('razorpay');
       }
 
-      // Guard against the backend quote validation gap: validate strictly BEFORE quoting
       const valRes = await iqqaApi.validateCart(
         {
           latitude: addressSnapshot.latitude,
@@ -165,13 +149,12 @@ export const CheckoutPage: React.FC = () => {
     } finally {
       setQuoteLoading(false);
     }
-  }, [isLiveCart, addressSnapshot, cartLines, cart]);
+  }, [needsLogin, addressSnapshot, cartLines, cart]);
 
   useEffect(() => {
     void loadLiveQuote();
   }, [loadLiveQuote]);
 
-  // Recover any pending Razorpay checkout after reload
   useEffect(() => {
     if (!isBackendAuth) return;
     const savedReq = sessionStorage.getItem(PENDING_REQ_KEY);
@@ -207,7 +190,6 @@ export const CheckoutPage: React.FC = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isBackendAuth]);
 
-  // Regenerate idempotency requestId when cart, address, or payment method changes
   useEffect(() => {
     requestIdRef.current = generateUuid();
   }, [cartLines, addressSnapshot?.line, addressSnapshot?.pinCode, paymentId]);
@@ -227,69 +209,36 @@ export const CheckoutPage: React.FC = () => {
 
   const displaySubtotal = liveQuote ? paiseToRupees(liveQuote.subtotalPaise) : subtotal;
   const displayDiscount = liveQuote ? paiseToRupees(liveQuote.discountPaise) : productDiscount;
-  const displayCoupon = liveQuote ? 0 : couponDiscount;
   const displayDelivery = liveQuote ? paiseToRupees(liveQuote.deliveryFeePaise) : deliveryFee;
   const displayTotal = liveQuote ? paiseToRupees(liveQuote.totalPaise) : finalTotal;
 
-  const completeDemoOrder = (methodLabel: string, status: 'PAID' | 'COD', txnId?: string) => {
-    if (!selectedAddress) return;
-    const order = placeOrder({
-      address: selectedAddress,
-      paymentMethod: methodLabel,
-      paymentStatus: status,
-      paymentId: txnId,
-    });
-    setPlacing(false);
-    setRzpDemoOpen(false);
-    navigate(`/order-success/${order.id}`, { replace: true });
-  };
+  const selectedMethodEnabled = paymentId === 'cod' ? codEnabled : onlineEnabled;
+  const canSubmit =
+    !needsLogin &&
+    !quoteLoading &&
+    !quoteError &&
+    validationBlocked.length === 0 &&
+    Boolean(liveQuote) &&
+    selectedMethodEnabled;
 
-  const openStandardRazorpay = async (opts: {
-    keyId: string;
-    orderId?: string;
-    amountPaise: number;
-    currency: 'INR';
-    onSuccess: (resp: {
-      razorpay_payment_id: string;
-      razorpay_order_id?: string;
-      razorpay_signature?: string;
-    }) => void;
-    onDismiss: () => void;
-  }) => {
-    const loaded = await loadRazorpayScript();
-    if (!loaded || !window.Razorpay) {
-      return false;
+  const handlePlaceOrder = async () => {
+    if (needsLogin) {
+      showToast('Please login to place your order.');
+      openAuthModal('login', { continueToCheckout: true });
+      return;
     }
 
-    const rzp = new window.Razorpay({
-      key: opts.keyId,
-      amount: opts.amountPaise,
-      currency: opts.currency,
-      name: 'IQQA Smart Market',
-      description: `Order of ${cart.length} item${cart.length === 1 ? '' : 's'}`,
-      image: '/assets/images/iqqa_logo_2.png',
-      ...(opts.orderId ? { order_id: opts.orderId } : {}),
-      prefill: {
-        name: selectedAddress?.fullName || user.name,
-        email: user.email || undefined,
-        contact: (selectedAddress?.phone || user.phone || '').replace(/\s+/g, '') || undefined,
-      },
-      method: {
-        upi: true,
-        card: true,
-        netbanking: true,
-        wallet: true,
-      },
-      theme: { color: '#0a0a0a' },
-      handler: opts.onSuccess,
-      modal: { ondismiss: opts.onDismiss },
-    });
-    rzp.open();
-    return true;
-  };
+    if (!selectedAddress || !addressSnapshot) {
+      setAddressModalOpen(true);
+      return;
+    }
 
-  const handleLiveOrder = async () => {
-    if (!addressSnapshot || !liveQuote) return;
+    if (validationBlocked.length > 0 || !liveQuote) {
+      showToast('Please resolve cart or address issues before placing your order.');
+      return;
+    }
+
+    setPlacing(true);
     const quotedItems = liveQuote.stores.flatMap((s) =>
       s.items.map((it) => ({
         storeId: s.storeId,
@@ -317,7 +266,6 @@ export const CheckoutPage: React.FC = () => {
         return;
       }
 
-      // Live Razorpay flow: initiate reservation -> open checkout -> verify signature server-side
       const payView = await iqqaApi.initiateRazorpayPayment({
         requestId: reqId,
         address: addressSnapshot,
@@ -347,12 +295,34 @@ export const CheckoutPage: React.FC = () => {
         return;
       }
 
-      const opened = await openStandardRazorpay({
-        keyId: checkout.keyId,
-        orderId: checkout.orderId,
-        amountPaise: checkout.amountPaise,
+      const loaded = await loadRazorpayScript();
+      if (!loaded || !window.Razorpay) {
+        setPlacing(false);
+        showToast('Could not load Razorpay Checkout script.');
+        return;
+      }
+
+      const rzp = new window.Razorpay({
+        key: checkout.keyId,
+        order_id: checkout.orderId,
+        amount: checkout.amountPaise,
         currency: checkout.currency,
-        onSuccess: async (response) => {
+        name: 'IQQA Smart Market',
+        description: `Order of ${cart.length} item${cart.length === 1 ? '' : 's'}`,
+        image: '/assets/images/iqqa_logo_2.png',
+        prefill: {
+          name: selectedAddress.fullName || user.name,
+          email: user.email || undefined,
+          contact: (selectedAddress.phone || user.phone || '').replace(/\s+/g, '') || undefined,
+        },
+        method: {
+          upi: true,
+          card: true,
+          netbanking: true,
+          wallet: true,
+        },
+        theme: { color: '#0a0a0a' },
+        handler: async (response) => {
           try {
             const verifyRes = await iqqaApi.verifyOrderPayment(backendOrder.id, {
               razorpayOrderId: response.razorpay_order_id || checkout.orderId,
@@ -379,19 +349,17 @@ export const CheckoutPage: React.FC = () => {
             navigate(`/orders/${backendOrder.id}`, { replace: true });
           }
         },
-        onDismiss: () => {
-          setPlacing(false);
-          showToast('Payment dismissed. You can retry from Orders.');
-          setRecoveryInfo(
-            `Order #${mapped.orderNumber} is awaiting payment. Check Orders to retry.`,
-          );
+        modal: {
+          ondismiss: () => {
+            setPlacing(false);
+            showToast('Payment dismissed. You can retry from Orders.');
+            setRecoveryInfo(
+              `Order #${mapped.orderNumber} is awaiting payment. Check Orders to retry.`,
+            );
+          },
         },
       });
-
-      if (!opened) {
-        setPlacing(false);
-        showToast('Could not load Razorpay Checkout script.');
-      }
+      rzp.open();
     } catch (err) {
       setPlacing(false);
       if (paymentId === 'razorpay') {
@@ -406,95 +374,28 @@ export const CheckoutPage: React.FC = () => {
     }
   };
 
-  const handlePlaceOrder = () => {
-    if (!selectedAddress) {
-      setAddressModalOpen(true);
-      return;
-    }
-
-    if (isLiveCart) {
-      if (validationBlocked.length > 0 || !liveQuote) {
-        showToast('Please resolve cart or address issues before placing your order.');
-        return;
-      }
-      setPlacing(true);
-      void handleLiveOrder();
-      return;
-    }
-
-    // Local demo fallback (guest / demo catalog items)
-    setPlacing(true);
-    if (paymentId === 'razorpay') {
-      if (razorpayEnvKey) {
-        void (async () => {
-          const opened = await openStandardRazorpay({
-            keyId: razorpayEnvKey,
-            amountPaise: Math.round(finalTotal * 100),
-            currency: 'INR',
-            onSuccess: (response) =>
-              completeDemoOrder(
-                'UPI / Online Pay (Razorpay)',
-                'PAID',
-                response.razorpay_payment_id,
-              ),
-            onDismiss: () => {
-              setPlacing(false);
-              showToast('Payment cancelled');
-            },
-          });
-          if (!opened) {
-            setPlacing(false);
-            setRzpDemoOpen(true);
-          }
-        })();
-      } else {
-        setPlacing(false);
-        setRzpDemoOpen(true);
-      }
-      return;
-    }
-
-    window.setTimeout(() => {
-      completeDemoOrder('Cash on Delivery', 'COD');
-    }, 450);
-  };
-
   const paymentOptions = [
     {
       id: 'razorpay' as const,
       label: 'UPI / Online Pay (Razorpay)',
       sub: 'Pay instantly via GPay, PhonePe, Paytm, Cards or Netbanking',
       icon: Smartphone,
-      enabled: isLiveCart ? onlineEnabled : true,
+      enabled: onlineEnabled,
     },
     {
       id: 'cod' as const,
       label: 'Cash on Delivery',
       sub: 'Pay by cash or UPI when your order arrives',
       icon: Banknote,
-      enabled: isLiveCart ? codEnabled : true,
+      enabled: codEnabled,
     },
   ];
 
-  const selectedMethodEnabled = isLiveCart
-    ? paymentId === 'cod'
-      ? codEnabled
-      : onlineEnabled
-    : true;
-
-  const canSubmitLive =
-    !isLiveCart ||
-    (!quoteLoading &&
-      !quoteError &&
-      validationBlocked.length === 0 &&
-      Boolean(liveQuote) &&
-      selectedMethodEnabled);
-
   return (
-    <div className="page-muted" style={{ paddingTop: 20, paddingBottom: 40 }}>
+    <div className="page-muted" style={{ paddingTop: 18, paddingBottom: 40 }}>
       <div className="container">
         <div className="page-back-row" style={{ justifyContent: 'space-between', flexWrap: 'wrap' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
             <button
               type="button"
               className="icon-circle-btn"
@@ -504,7 +405,7 @@ export const CheckoutPage: React.FC = () => {
             </button>
             <h1 className="page-title">Checkout</h1>
           </div>
-          {isLiveCart && (
+          {!needsLogin && (
             <button
               type="button"
               className="btn btn-outline btn-sm"
@@ -542,9 +443,8 @@ export const CheckoutPage: React.FC = () => {
         )}
 
         <div className="two-col-layout">
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-            {/* Optional Login / Register banner for guests */}
-            {user.isGuest && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 14, minWidth: 0 }}>
+            {needsLogin && (
               <div
                 className="card card-padded"
                 style={{
@@ -558,14 +458,14 @@ export const CheckoutPage: React.FC = () => {
                   borderColor: '#0a0a0a',
                 }}
               >
-                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                  <UserCheck size={19} />
-                  <div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+                  <Lock size={19} style={{ flexShrink: 0 }} />
+                  <div style={{ minWidth: 0 }}>
                     <div style={{ fontSize: 13.5, fontWeight: 700 }}>
-                      Login for live store checkout
+                      Login required to place an order
                     </div>
                     <div style={{ fontSize: 12, color: 'rgba(255,255,255,0.72)' }}>
-                      Sign in or register to validate real stock, pricing &amp; place live orders.
+                      Please sign in or register before completing checkout.
                     </div>
                   </div>
                 </div>
@@ -574,7 +474,7 @@ export const CheckoutPage: React.FC = () => {
                     type="button"
                     className="btn btn-sm"
                     style={{ background: '#fff', color: '#0a0a0a' }}
-                    onClick={() => openAuthModal('login')}
+                    onClick={() => openAuthModal('login', { continueToCheckout: true })}
                   >
                     Login
                   </button>
@@ -586,7 +486,7 @@ export const CheckoutPage: React.FC = () => {
                       color: '#fff',
                       borderColor: 'rgba(255,255,255,0.4)',
                     }}
-                    onClick={() => openAuthModal('register')}
+                    onClick={() => openAuthModal('register', { continueToCheckout: true })}
                   >
                     Register
                   </button>
@@ -594,11 +494,10 @@ export const CheckoutPage: React.FC = () => {
               </div>
             )}
 
-            {/* Blocking validation or quote errors */}
             {(validationBlocked.length > 0 || quoteError) && (
               <div className="form-error" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                  <AlertTriangle size={16} />
+                  <AlertTriangle size={16} style={{ flexShrink: 0 }} />
                   <span>{quoteError || 'Some items cannot be checked out right now:'}</span>
                 </div>
                 {validationBlocked.map((msg) => (
@@ -609,11 +508,10 @@ export const CheckoutPage: React.FC = () => {
               </div>
             )}
 
-            {/* Address */}
             <div className="card card-padded">
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 10 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 15, fontWeight: 800 }}>
-                  <MapPin size={18} color="var(--blinkit-green)" /> Delivery Address
+                  <MapPin size={18} color="#0a0a0a" /> Delivery Address
                 </div>
                 <button
                   type="button"
@@ -625,7 +523,7 @@ export const CheckoutPage: React.FC = () => {
               </div>
               {selectedAddress ? (
                 <>
-                  <div style={{ fontSize: 13.5, lineHeight: 1.5, marginBottom: 12 }}>
+                  <div style={{ fontSize: 13.5, lineHeight: 1.5, marginBottom: 12, wordBreak: 'break-word' }}>
                     <strong>{selectedAddress.label}</strong> • {selectedAddress.fullName} ({selectedAddress.phone})
                     <div style={{ color: 'var(--secondary-text)' }}>
                       {formatFullAddress(selectedAddress)}
@@ -646,13 +544,13 @@ export const CheckoutPage: React.FC = () => {
               )}
             </div>
 
-            {/* Payment Method */}
             <div className="card card-padded">
               <div
                 style={{
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'space-between',
+                  flexWrap: 'wrap',
                   gap: 8,
                   marginBottom: 12,
                 }}
@@ -676,7 +574,7 @@ export const CheckoutPage: React.FC = () => {
                         display: 'flex',
                         alignItems: 'center',
                         gap: 12,
-                        padding: 14,
+                        padding: 13,
                         borderRadius: 12,
                         border: active
                           ? '2px solid #0a0a0a'
@@ -685,12 +583,13 @@ export const CheckoutPage: React.FC = () => {
                         textAlign: 'left',
                         cursor: opt.enabled ? 'pointer' : 'not-allowed',
                         opacity: opt.enabled ? 1 : 0.5,
+                        minWidth: 0,
                       }}
                     >
                       <div
                         style={{
-                          width: 40,
-                          height: 40,
+                          width: 38,
+                          height: 38,
                           borderRadius: 10,
                           background: active ? '#0a0a0a' : 'var(--secondary-bg)',
                           display: 'flex',
@@ -699,28 +598,14 @@ export const CheckoutPage: React.FC = () => {
                           flexShrink: 0,
                         }}
                       >
-                        <Icon size={20} color={active ? '#ffffff' : '#111111'} />
+                        <Icon size={19} color={active ? '#ffffff' : '#111111'} />
                       </div>
-                      <div style={{ flex: 1 }}>
-                        <div style={{ fontSize: 14, fontWeight: 700, display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <div style={{ fontSize: 13.5, fontWeight: 700, display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                           {opt.label}
                           {!opt.enabled && (
                             <span className="status-pill status-gray" style={{ fontSize: 10 }}>
                               UNAVAILABLE
-                            </span>
-                          )}
-                          {opt.id === 'razorpay' && !isLiveCart && !razorpayEnvKey && (
-                            <span
-                              style={{
-                                fontSize: 10,
-                                fontWeight: 700,
-                                padding: '2px 6px',
-                                borderRadius: 4,
-                                background: '#e4e4e7',
-                                color: '#111',
-                              }}
-                            >
-                              DEMO MODE
                             </span>
                           )}
                         </div>
@@ -728,7 +613,7 @@ export const CheckoutPage: React.FC = () => {
                           {opt.sub}
                         </div>
                       </div>
-                      {active && opt.enabled && <Check size={18} color="#0a0a0a" />}
+                      {active && opt.enabled && <Check size={18} color="#0a0a0a" style={{ flexShrink: 0 }} />}
                     </button>
                   );
                 })}
@@ -736,8 +621,7 @@ export const CheckoutPage: React.FC = () => {
             </div>
           </div>
 
-          {/* Order Summary */}
-          <div className="card card-padded">
+          <div className="card card-padded" style={{ minWidth: 0 }}>
             <div style={{ fontSize: 15, fontWeight: 800, marginBottom: 12 }}>
               Order Summary ({cart.length} item{cart.length === 1 ? '' : 's'})
             </div>
@@ -747,7 +631,7 @@ export const CheckoutPage: React.FC = () => {
                   key={`${item.productId}-${item.variantId}`}
                   style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, gap: 10 }}
                 >
-                  <span style={{ color: 'var(--secondary-text)' }}>
+                  <span style={{ color: 'var(--secondary-text)', minWidth: 0, wordBreak: 'break-word' }}>
                     {item.name} ({item.variantLabel}) × {item.quantity}
                   </span>
                   <strong style={{ whiteSpace: 'nowrap' }}>
@@ -765,20 +649,14 @@ export const CheckoutPage: React.FC = () => {
                 <span>{formatCurrency(displaySubtotal)}</span>
               </div>
               {displayDiscount > 0 && (
-                <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--blinkit-green)' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', color: '#0a0a0a' }}>
                   <span>You saved (MRP discount)</span>
                   <span>− {formatCurrency(displayDiscount)}</span>
                 </div>
               )}
-              {displayCoupon > 0 && (
-                <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--blinkit-green)' }}>
-                  <span>Coupon discount</span>
-                  <span>− {formatCurrency(displayCoupon)}</span>
-                </div>
-              )}
               <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                 <span style={{ color: 'var(--secondary-text)' }}>Delivery fee</span>
-                <span style={{ color: displayDelivery === 0 ? 'var(--blinkit-green)' : undefined }}>
+                <span style={{ color: displayDelivery === 0 ? '#0a0a0a' : undefined, fontWeight: displayDelivery === 0 ? 700 : 400 }}>
                   {displayDelivery === 0 ? 'FREE' : formatCurrency(displayDelivery)}
                 </span>
               </div>
@@ -793,35 +671,30 @@ export const CheckoutPage: React.FC = () => {
               type="button"
               className="btn btn-primary btn-full"
               style={{ marginTop: 16, minHeight: 50, fontSize: 15 }}
-              disabled={placing || !canSubmitLive}
-              onClick={handlePlaceOrder}
+              disabled={placing || (!needsLogin && !canSubmit)}
+              onClick={() => void handlePlaceOrder()}
             >
-              {placing
-                ? paymentId === 'razorpay'
-                  ? 'Opening Razorpay...'
-                  : 'Placing order...'
-                : quoteLoading
-                  ? 'Validating cart...'
-                  : paymentId === 'razorpay'
-                    ? `Pay ${formatCurrency(displayTotal)} via Razorpay`
-                    : `Place Order (COD) • ${formatCurrency(displayTotal)}`}
+              {needsLogin ? (
+                <>
+                  <Lock size={16} /> Login to Place Order
+                </>
+              ) : placing ? (
+                paymentId === 'razorpay' ? (
+                  'Opening Razorpay...'
+                ) : (
+                  'Placing order...'
+                )
+              ) : quoteLoading ? (
+                'Validating cart...'
+              ) : paymentId === 'razorpay' ? (
+                `Pay ${formatCurrency(displayTotal)} via Razorpay`
+              ) : (
+                `Place Order (COD) • ${formatCurrency(displayTotal)}`
+              )}
             </button>
           </div>
         </div>
       </div>
-
-      <RazorpayDemoModal
-        open={rzpDemoOpen}
-        amount={displayTotal}
-        customerName={selectedAddress?.fullName || user.name}
-        customerEmail={user.email}
-        customerPhone={selectedAddress?.phone || user.phone}
-        onSuccess={(txnId, methodLabel) => completeDemoOrder(methodLabel, 'PAID', txnId)}
-        onClose={() => {
-          setRzpDemoOpen(false);
-          setPlacing(false);
-        }}
-      />
     </div>
   );
 };

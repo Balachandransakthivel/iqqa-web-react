@@ -21,6 +21,8 @@ export const ProductDetailsPage: React.FC = () => {
   const navigate = useNavigate();
   const {
     isBackendAuth,
+    catalogRequiresAuth,
+    openAuthModal,
     selectedAddress,
     categories,
     products,
@@ -43,14 +45,18 @@ export const ProductDetailsPage: React.FC = () => {
   }, [productId]);
 
   useEffect(() => {
-    if (localProduct || !isBackendAuth || !isUuid(productId)) return;
+    if (localProduct || !isUuid(productId)) return;
     let cancelled = false;
     setLoadingDetail(true);
     iqqaApi
-      .discoverById(productId!, {
-        latitude: selectedAddress?.latitude ?? DEFAULT_COORDS.latitude,
-        longitude: selectedAddress?.longitude ?? DEFAULT_COORDS.longitude,
-      })
+      .discoverById(
+        productId!,
+        {
+          latitude: selectedAddress?.latitude ?? DEFAULT_COORDS.latitude,
+          longitude: selectedAddress?.longitude ?? DEFAULT_COORDS.longitude,
+        },
+        isBackendAuth,
+      )
       .then((res) => {
         if (!cancelled) setFetchedProduct(mapListingToProduct(res.data));
       })
@@ -81,10 +87,24 @@ export const ProductDetailsPage: React.FC = () => {
     return (
       <div className="container" style={{ paddingTop: 40 }}>
         <div className="empty-state card">
-          <h2>Product not found</h2>
-          <button type="button" className="btn btn-primary" onClick={() => navigate('/')}>
-            Back to Home
-          </button>
+          <h2>
+            {!isBackendAuth && catalogRequiresAuth
+              ? 'Login to view this product'
+              : 'Product not found'}
+          </h2>
+          {!isBackendAuth && catalogRequiresAuth ? (
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => openAuthModal('login')}
+            >
+              Login / Register
+            </button>
+          ) : (
+            <button type="button" className="btn btn-primary" onClick={() => navigate('/')}>
+              Back to Home
+            </button>
+          )}
         </div>
       </div>
     );

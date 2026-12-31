@@ -46,15 +46,23 @@ export const SiteFooter: React.FC = () => {
 
           <div>
             <h4 className="footer-heading">Categories</h4>
-            {categories.slice(0, 5).map((cat) => (
-              <Link
-                key={cat.id}
-                to={`/categories/${cat.id}`}
-                className="footer-link"
-              >
-                {cat.name}
-              </Link>
-            ))}
+            {categories.length > 0 ? (
+              categories.slice(0, 5).map((cat) => (
+                <Link
+                  key={cat.id}
+                  to={`/categories/${cat.id}`}
+                  className="footer-link"
+                >
+                  {cat.name}
+                </Link>
+              ))
+            ) : (
+              <>
+                <Link to="/categories" className="footer-link">Browse All Categories</Link>
+                <Link to="/deals" className="footer-link">Offers &amp; Discounts</Link>
+                <Link to="/search" className="footer-link">Search Products</Link>
+              </>
+            )}
           </div>
 
           <div>
